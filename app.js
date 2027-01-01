@@ -209,13 +209,14 @@
     seat5: { x: 20.5, y: 35.6, via: 'MIbc' },  // 앞쪽 왼쪽 의자 앞 (7인 전원 회의용 6번째 좌석)
 
     coffee: { x: 54.6, y: 20.6, via: 'P1' },
+    coffeeB: { x: 59.8, y: 20.6, via: 'P1' },   // 커피 바 오른쪽 — 커피 구역은 한 번에 1명만
     sofaA: { x: 73.2, y: 26.0, via: 'R1' },
     sofaB: { x: 79.9, y: 26.0, via: 'B1' },
     chessA: { x: 80.6, y: 66.6, via: 'G1' },
     chessB: { x: 88.6, y: 65.8, via: 'G0' },
     foosball: { x: 79.2, y: 75.6, via: 'G1' },
     copier: { x: 13.8, y: 48.4, via: 'A3' },
-    drive: { x: 16.8, y: 51.5, via: 'A3' },   // Google Drive 자료실 — 왼쪽 책장·복사기 구역 앞
+    drive: { x: 18.6, y: 51.2, via: 'A3' },   // Google Drive 자료실 — 왼쪽 책장·복사기 구역 앞 (명판에 가리지 않게 살짝 오른쪽)
 
     portal: { x: 26.6, y: 61.8 },                       // 실장실 문 밖
     bossDoor: { x: 27.8, y: 62.0, via: 'P0' },          // 불러서 지시 — 실장실 문 앞
@@ -230,10 +231,17 @@
     bird: { x: 55.3, y: 74.6, via: 'C4' },
     all: { x: 68.8, y: 57.8, via: 'B2' }
   };
-  const REST_POOL = ['coffee', 'sofaA', 'sofaB', 'chessA', 'chessB', 'foosball', 'copier'];
+  const REST_POOL = ['coffee', 'coffeeB', 'sofaA', 'sofaB', 'chessA', 'chessB', 'foosball', 'copier'];
   const REST_LINE = {
-    coffee: '커피 한 잔 ☕', sofaA: '소파에서 잠깐 휴식', sofaB: '소파에서 잠깐 휴식',
+    coffee: '커피 한 잔 ☕', coffeeB: '커피 한 잔 ☕', sofaA: '소파에서 잠깐 휴식', sofaB: '소파에서 잠깐 휴식',
     chessA: '체스 한 판 ♟', chessB: '체스 한 판 ♟', foosball: '풋볼 한 판 ⚽', copier: '복사기 앞에서 정리 중'
+  };
+  const REST_COFFEE_SPOTS = { coffee: 1, coffeeB: 1, sofaA: 1, sofaB: 1 };
+  /* 자율 방문 스팟 점유 — 같은 구역(그룹)에는 한 번에 한 명만 서서 이름표·말풍선이 겹치지 않게.
+     sofaA/B · coffee/coffeeB · chessA/B 는 옆 자리 슬롯, copier/drive 는 왼쪽 자료실 코너 한 구역. */
+  const SPOT_GROUP = {
+    coffee: 'coffee', coffeeB: 'coffee', sofaA: 'sofa', sofaB: 'sofa',
+    chessA: 'chess', chessB: 'chess', foosball: 'foosball', copier: 'corner', drive: 'corner'
   };
 
   /* ============ v3 자율 Living Office 설정 ============ */
@@ -1066,7 +1074,7 @@
         R.afterVisit = true;
         R.until = now() + autoDwell();
       } else {
-        R.carry = (R.restSpot === 'coffee' || R.restSpot === 'sofaA' || R.restSpot === 'sofaB') ? 'coffee' : null;
+        R.carry = REST_COFFEE_SPOTS[R.restSpot] ? 'coffee' : null;
         flashBubble(id, REST_LINE[R.restSpot] || '잠깐 휴식 중', 3200);
         R.until = now() + autoDwell();
       }
@@ -1199,15 +1207,46 @@
   function syncAgent(a) { goTo(a.id, destFor(a)); }
   function syncAll() { AGENTS.forEach(syncAgent); }
 
+  function spotGroupOf(key) { return SPOT_GROUP[key] || key; }
+  function restSpotWeight(s) {
+    if (s === 'coffee' || s === 'coffeeB' || s === 'sofaA' || s === 'sofaB') return 1.1;
+    return 1.3;
+  }
+  function weightedPick(opts) {
+    let total = 0; opts.forEach((o) => { total += o.w; });
+    let r = Math.random() * total;
+    for (const o of opts) { r -= o.w; if (r <= 0) return o; }
+    return opts[opts.length - 1] || null;
+  }
+  // 이 직원이 지금 머무는(또는 향하는) 자율 스팟 키 — 휴식·심부름만
+  function spotKeyOfAgent(Rx) {
+    if (Rx.restSpot) return Rx.restSpot;
+    const E = Rx.errand;
+    if (E && (E.phase === 'go' || E.phase === 'stay')) {
+      if (E.kind === 'copier') return 'copier';
+      if (E.kind === 'drive' || E.kind === 'archive') return 'drive';
+    }
+    if (Rx.destKey && SPOT_GROUP[Rx.destKey] && !Rx.moving) return Rx.destKey;
+    return null;
+  }
+  // 이미 같은 구역에 다른 직원이 있거나 그 자리로 가고 있으면 true (selfId 본인은 제외)
+  function spotOccupied(spotKey, selfId) {
+    const grp = spotGroupOf(spotKey);
+    const pt = SPOTS[spotKey];
+    for (const x of AGENTS) {
+      if (x.id === selfId) continue;
+      const Rx = RT[x.id];
+      const k = spotKeyOfAgent(Rx);
+      if (k && spotGroupOf(k) === grp) return true;
+      if (pt && Rx.atDest && !Rx.moving && pxDist(Rx.pos.x, Rx.pos.y, pt.x, pt.y) < 95) return true;
+    }
+    return false;
+  }
   function pickRestSpot(id) {
-    const taken = {};
-    AGENTS.forEach((a) => { const R = RT[a.id]; if (R.restSpot) taken[R.restSpot] = true; });
     const cur = RT[id].restSpot;
-    const opts = REST_POOL.filter((s) => !taken[s] && s !== cur);
+    const opts = REST_POOL.filter((s) => s !== cur && !spotOccupied(s, id)).map((s) => ({ s, w: restSpotWeight(s) }));
     if (!opts.length) return null;
-    const weighted = [];
-    opts.forEach((s) => { const w = (s === 'coffee' || s === 'sofaA' || s === 'sofaB') ? 2 : 1; for (let k = 0; k < w; k++) weighted.push(s); });
-    return weighted[Math.floor(Math.random() * weighted.length)];
+    return weightedPick(opts).s;
   }
 
   function clearOverride(id, silent) {
@@ -1266,15 +1305,13 @@
   }
   function chooseIdleRoam(a, R) {
     if (R.afterVisit) return { kind: 'sleep' };   // 동료와 대화 후 자기 자리 복귀
-    const taken = {}; AGENTS.forEach((x) => { if (x.id !== a.id && RT[x.id].restSpot) taken[RT[x.id].restSpot] = true; });
     const visited = {}; AGENTS.forEach((x) => { if (x.id !== a.id && RT[x.id].idleMode === 'visit' && RT[x.id].visitTo) visited[RT[x.id].visitTo] = true; });
     const opts = [];
     if (R.idleMode !== 'sleep' || R.restSpot) opts.push({ w: 2.2, kind: 'sleep' });
     REST_POOL.forEach((s) => {
-      if (taken[s]) return;
+      if (spotOccupied(s, a.id)) return;   // 같은 구역에 이미 다른 직원이 있으면 옆 슬롯도 거르고 다른 스팟 선택
       if (R.idleMode === 'rest' && R.restSpot === s) return;
-      const w = (s === 'coffee' || s === 'sofaA' || s === 'sofaB') ? 2.2 : 1.3;
-      opts.push({ w, kind: 'rest', spot: s });
+      opts.push({ w: restSpotWeight(s), kind: 'rest', spot: s });
     });
     AGENTS.forEach((x) => {
       if (x.id === a.id || x.id === 'pickle' || isOffDuty(x.id)) return;
@@ -1283,10 +1320,7 @@
       opts.push({ w: 1.5, kind: 'visit', to: x.id });
     });
     if (!opts.length) return { kind: 'sleep' };
-    let total = 0; opts.forEach((o) => { total += o.w; });
-    let r = Math.random() * total;
-    for (const o of opts) { r -= o.w; if (r <= 0) return o; }
-    return opts[opts.length - 1];
+    return weightedPick(opts);
   }
   function applyIdleChoice(a, R, ch, tnow) {
     R.afterVisit = false;
@@ -1321,7 +1355,10 @@
     if (tnow < (R.nextErrandAt || 0)) return false;
     R.nextErrandAt = tnow + 30000 + Math.floor(Math.random() * 28000);
     if (Math.random() > 0.45) return false;
-    const drive = Math.random() < 0.5;
+    // 자료실·복사기 코너는 한 번에 1명 — 이미 다른 직원이 있으면 이번 심부름은 거른다
+    const free = ['drive', 'copier'].filter((k) => !spotOccupied(k, a.id));
+    if (!free.length) return false;
+    const drive = free.length === 1 ? free[0] === 'drive' : Math.random() < 0.5;
     R.errand = { kind: drive ? 'drive' : 'copier', phase: 'go', until: 0 };
     flashBubble(a.id, drive ? '드라이브 자료실에서 자료 좀 찾아볼게요! 📁' : '출력물 가지러 잠깐! 📄', 2800);
     return true;
@@ -1380,8 +1417,8 @@
     if (isOffDuty('gpt') && S.autoGptOff) cands.push({ k: 'gptRestore', w: 3 });
     else if (!isOffDuty('gpt') && !S.autoGptOff && RT.gpt.atDest && !RT.gpt.override && !RT.gpt.seqId && !RT.gpt.handoffTo && !RT.gpt.reporting && !RT.gpt.errand) cands.push({ k: 'gptQuota', w: 1.5 });
     if (workers.length >= 2) cands.push({ k: 'check', w: 2.4 });
-    if (workers.length >= 1) cands.push({ k: 'drive', w: 2.2 });
-    if (workers.length >= 1) cands.push({ k: 'copier', w: 1.4 });
+    if (workers.length >= 1 && !spotOccupied('drive', null)) cands.push({ k: 'drive', w: 2.2 });
+    if (workers.length >= 1 && !spotOccupied('copier', null)) cands.push({ k: 'copier', w: 1.4 });
     if (workers.length >= 1 && atDesk(AGENTS[0])) cands.push({ k: 'rounds', w: 2.2 });
     if (idleAgs.length >= 2 && anyAtDesk.length >= 1) cands.push({ k: 'standup', w: 1.1 });
     if (!cands.length) return 'idle';
@@ -1412,14 +1449,18 @@
       return 'check';
     }
     if (kind === 'drive') {
-      const A = randPick(workers);
+      const avail = workers.filter((w) => !spotOccupied('drive', w.id));
+      if (!avail.length) return 'idle';
+      const A = randPick(avail);
       RT[A.id].errand = { kind: 'drive', phase: 'go', until: 0 };
       flashBubble(A.id, '드라이브 자료실에서 자료 참고하러 갑니다! 📁', 2800);
       pushEvent('system', A.id, null, '자율 — ' + A.name + ' Google Drive 자료실에서 자료 참고');
       return 'drive';
     }
     if (kind === 'copier') {
-      const A = randPick(workers);
+      const avail = workers.filter((w) => !spotOccupied('copier', w.id));
+      if (!avail.length) return 'idle';
+      const A = randPick(avail);
       RT[A.id].errand = { kind: 'copier', phase: 'go', until: 0 };
       flashBubble(A.id, '출력물 가지러 잠깐! 📄', 2600);
       pushEvent('system', A.id, null, '자율 — ' + A.name + ' 복사기 출력 확인');
@@ -2072,10 +2113,12 @@
       // v3 자율 업무 순환 — 후행 업무가 없으면 일정 텀 뒤 실장이 새 소일거리 배정
       if (S.auto && !children.length && t.assignee !== 'pickle') {
         R.autoAssignAt = now() + 9000 + Math.floor(Math.random() * 5000);
-        // 산출물을 Google Drive 자료실에 정리하러 잠깐 들렀다 복귀 (시뮬레이션 연출)
-        R.errand = { kind: 'archive', phase: 'go', until: 0, task: t.id };
-        flashBubble(t.assignee, '결과물 Drive 자료실에 정리하러 갑니다! 📁', 3200);
-        pushEvent('system', t.assignee, t.id, '자율 연출(시뮬레이션) — “' + truncate(t.title, 24) + '” 산출물 Google Drive 자료실 정리');
+        // 산출물을 Google Drive 자료실에 정리하러 잠깐 들렀다 복귀 (시뮬레이션 연출) — 자료실 코너가 이미 붐비면 건너뜀
+        if (!spotOccupied('drive', t.assignee)) {
+          R.errand = { kind: 'archive', phase: 'go', until: 0, task: t.id };
+          flashBubble(t.assignee, '결과물 Drive 자료실에 정리하러 갑니다! 📁', 3200);
+          pushEvent('system', t.assignee, t.id, '자율 연출(시뮬레이션) — “' + truncate(t.title, 24) + '” 산출물 Google Drive 자료실 정리');
+        }
       }
     }
     if (!auto) markUserAction();
@@ -2262,7 +2305,8 @@
     detachSeq(id);
     if (R.override === 'meeting') clearOverride(id, true);
     R.handoffTo = null; R.reporting = null; R.errand = null;
-    const sp = pickRestSpot(id) || 'coffee';
+    const sp = pickRestSpot(id);
+    if (!sp) { toast('☕ 지금은 빈 휴식 자리가 없어요 — 자리에서 잠깐 쉽니다'); sendSleep(id); return; }
     R.override = 'rest'; R.overrideUntil = now() + REST_MS; R.restSpot = sp; R.idleMode = null; R.until = 0; R.doneUntil = 0;
     flashBubble(id, '잠깐 쉬고 올게요~', 3000);
     toast('☕ ' + getAgent(id).name + ' 휴식 보내기 — ' + (REST_LINE[sp] || '휴식'));
@@ -3339,12 +3383,14 @@
     const ratio = 1672 / 941;
     const zoomed = document.body.classList.contains('zoomed');
     const narrow = window.innerWidth <= 760;
+    // 폴더블 펼침·태블릿(761~1120px)은 한 화면 고정 대신 문서 스크롤 + 가로 꽉 찬 스테이지
+    const stacked = narrow || window.innerWidth <= 1120;
     let w, h;
     if (zoomed) {
-      w = narrow ? cw * 1.95 : Math.min(cw * 1.95, (ch > 20 ? ch : cw * 1.95 / ratio) * ratio);
+      w = stacked ? cw * 1.95 : Math.min(cw * 1.95, (ch > 20 ? ch : cw * 1.95 / ratio) * ratio);
       h = w / ratio;
       wrap.classList.add('is-zoomed');
-    } else if (narrow) {
+    } else if (stacked) {
       w = cw; h = w / ratio;
       wrap.classList.remove('is-zoomed');
     } else {
@@ -3641,7 +3687,7 @@
     agentStatus, activeTask, commandAssign, runDemo, summonAll, summonAgent, dismissAgent, endMeeting,
     sendRest, sendSleep, doReassign, approveTask, rejectTask, tick, render, fitStage, openPanel, closePanel,
     copyPacket, buildDispatchPacket, setOffDuty, applyFallback, isOffDuty, isBusy, pickBackup, STORAGE_KEY, SYNC_CHANNEL,
-    setAuto, runAutoEvent, autoBlocked, autoAssignChore, markUserAction, chooseIdleRoam, idleRoamTick, AUTO_CHORES, VISIT_LINES,
+    setAuto, runAutoEvent, autoBlocked, autoAssignChore, markUserAction, chooseIdleRoam, idleRoamTick, AUTO_CHORES, VISIT_LINES, spotOccupied, SPOT_GROUP,
     openChat, closeChat, toggleChat, chatSend, chatOrder, chatReport, sendDelivery, chatPickup: null,
     openDriveModal, closeDriveModal, DRIVE_ARCHIVE_URL, DRIVE_FOLDERS,
     get chat() { return { target: chatTarget, present: chatPresent, mode: chatMode }; },
