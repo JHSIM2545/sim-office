@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eef2fb">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Ccircle cx='32' cy='30' r='17' fill='%23fff'/%3E%3Ccircle cx='25' cy='28' r='2.4' fill='%2322304a'/%3E%3Ccircle cx='39' cy='28' r='2.4' fill='%2322304a'/%3E%3Cpath d='M27 36 Q32 40 37 36' fill='none' stroke='%2322304a' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <title>SIM Office (심 오피스) · 3D 디오라마 · 자율 Living Office</title>
+  <meta name="description" content="SIM Office (심 오피스) — AI 직원 7명이 스스로 살아 움직이며 일하는 3D 가상 오피스">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-tab="office">
+  <header class="hud" id="hud">
+    <div class="brand">
+      <div class="brand-badge" aria-hidden="true">🏢</div>
+      <div class="brand-txt">
+        <h1>SIM Office (심 오피스)</h1>
+        <p>3D 디오라마 · AI 직원 7명 · 자율 Living Office</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="화면 전환">
+      <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="office">🏢 사무실</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="workspace">🗂 작업공간 <span class="tab-count" id="tabArtifactCount">0</span></button>
+    </nav>
+
+    <div class="stats" id="topStats" aria-label="현황 요약"></div>
+
+    <div class="hud-actions">
+      <button class="btn-chat" id="chatBtn" type="button" title="공통 명령창(단톡방) — 누구든 불러서 오더·진도 보고·피클 실장 동석">💬 <span class="chat-lbl">단톡방</span></button>
+      <button class="btn-auto is-on" id="autoBtn" type="button" aria-pressed="true" title="자율 생활·업무 엔진 ON/OFF — 켜면 아무것도 누르지 않아도 사무실이 스스로 움직입니다">🤖 자율 ON</button>
+      <a class="btn-wb" id="wbLink" href="workboard.html" title="공용 워크보드 페이지로 이동">📋 <span class="wb-lbl">워크보드</span></a>
+      <button class="btn-meet" id="meetBtn" type="button" title="전 직원을 회의실로 소집합니다">📢 회의 소집</button>
+      <button class="btn-reset" id="resetBtn" type="button" title="저장된 상태를 지우고 처음 상태로 되돌립니다">↺ 초기화</button>
+    </div>
+  </header>
+
+  <main class="layout" id="layout">
+    <section class="office-pane" id="tab-office" aria-label="가상 사무실">
+      <div class="stage-wrap" id="stageWrap">
+        <div class="stage" id="stage">
+          <div class="office" id="office">
+            <div class="slide-layer" id="slideLayer" aria-hidden="true"></div>
+            <div class="glow-layer" id="glowLayer" aria-hidden="true"></div>
+            <button class="drive-sign" id="driveSign" type="button" title="Google Drive 자료실(AI-Office 공용 폴더) 안내 열기 — 자료는 여기서 찾아 참고하고, 결과물은 여기 정리합니다">
+              <span class="ds-ic" aria-hidden="true">📁</span>
+              <span class="ds-txt"><b>Google Drive 자료실</b><em>AI-Office 공용 폴더</em></span>
+            </button>
+            <div class="agents" id="agents"></div>
+          </div>
+          <div class="stage-hint" id="stageHint">캐릭터를 누르면 업무지시 윈도우가 열립니다</div>
+        </div>
+        <button class="zoom-btn" id="zoomBtn" type="button" aria-label="확대 보기 전환">🔍 크게</button>
+      </div>
+
+      <section class="work-board" id="workBoard" aria-label="Work Board — 실시간 업무 보드">
+        <div class="wb-head">
+          <span class="wb-title">📋 <b>Work Board</b> <span class="wb-sum" id="wbSummary"></span></span>
+          <button class="wb-toggle" id="wbToggle" type="button">접기 ▴</button>
+        </div>
+        <div class="wb-list" id="wbList"></div>
+      </section>
+
+      <div class="cmd-bar" id="commandBar">
+        <form class="cmd-row" id="cmdForm" autocomplete="off">
+          <span class="cmd-ic" aria-hidden="true">⚡</span>
+          <input id="cmdInput" type="text" placeholder="예: 일일 영업일보 통계 분석해서 문서·이미지까지" aria-label="비서실 명령 입력">
+          <select id="cmdAssignee" aria-label="담당 직원 지정"></select>
+          <select id="cmdMode" aria-label="지시 방식 선택">
+            <option value="auto">🤖 자동(연출)</option>
+            <option value="visit">🏃 찾아가기</option>
+            <option value="summon">📞 불러서</option>
+            <option value="urgent">⚡ 급하게(대체)</option>
+          </select>
+          <button class="btn-send" type="submit" id="cmdSend">지시</button>
+        </form>
+        <div class="cmd-chips" id="cmdChips" aria-label="명령 예시와 시연 버튼"></div>
+      </div>
+    </section>
+
+    <section class="workspace-pane" id="workspacePane" hidden aria-label="공용 작업공간"></section>
+
+    <aside class="side-panel" id="panel" aria-label="직원 업무지시 윈도우 · 재배당 · 결과 확인"></aside>
+  </main>
+
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+
+  <aside class="chat-panel" id="chatPanel" aria-label="공통 명령창 단톡방 — 호출·오더·진도 보고·비서실장 동석">
+    <div class="chat-bar">
+      <span class="cw-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="chat-title">💬 단톡방 <small>SIM Office 공통 명령창 · 호출·오더·진도 보고 · 7인</small></span>
+      <button class="cw-close" id="chatClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="chat-recip" id="chatRecip" role="group" aria-label="수신자 선택"></div>
+    <label class="chat-pres-row" id="chatPresRow" title="다른 직원을 부를 때 피클 실장이 대화에 자동 동석합니다">
+      <input type="checkbox" id="chatPickle" checked>
+      <span>🤝 <b>피클 실장 동석</b> <em>사전 브리핑 · 리스크 체크 · 후속 조치</em></span>
+    </label>
+    <div class="chat-mode-row" id="chatModeRow" role="group" aria-label="전달 방식"></div>
+    <div class="chat-log" id="chatLog" aria-live="polite"></div>
+    <div class="chat-quick" id="chatQuick"></div>
+    <form class="chat-form" id="chatForm" autocomplete="off">
+      <div class="chat-input-row">
+        <input id="chatInput" type="text" placeholder="예: @클로드 야구게임 UI 확인해서 수정해 / @에이닷올 거래처 전화 대신 걸어줘 / @뮤즈 일 어디까지 됐어?" aria-label="공통 명령 입력">
+      </div>
+      <div class="chat-btn-row">
+        <button class="chat-btn order" id="chatOrderBtn" type="button">📨 지시</button>
+        <button class="chat-btn report" id="chatReportBtn" type="button">📊 진도 보고</button>
+        <button class="chat-btn send" id="chatSendBtn" type="submit">보내기</button>
+      </div>
+    </form>
+  </aside>
+
+  <div class="drive-modal" id="driveModal" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
+    <div class="drive-card">
+      <div class="drive-head">
+        <span class="drive-logo" aria-hidden="true">📁</span>
+        <div class="drive-head-txt">
+          <h3 id="driveModalTitle">Google Drive 자료실 — AI-Office</h3>
+          <p>지사장님 Google Drive 공용 폴더 · 자료 참고 · 결과물 정리</p>
+        </div>
+        <button class="drive-close" id="driveClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="drive-body" id="driveBody"></div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#eef2fb">
+
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipe"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+    <LinearLayout
+        android:id="@+id/offlineBox"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#eef2fb"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🏢"
+            android:textSize="46sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="SIM Office (심 오피스)"
+            android:textColor="#1d2942"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/offlineMsg"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:text="인터넷에 연결되지 않아 SIM Office 웹을 불러오지 못했어요."
+            android:textColor="#5b6b8c"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/retryBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:backgroundTint="#4f46e5"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
+            android:text="↻ 다시 시도"
+            android:textColor="#ffffff"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/gear"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="3dp"
+        android:background="@drawable/bg_gear"
+        android:clickable="true"
+        android:contentDescription="위젯 설정"
+        android:focusable="true"
+        android:gravity="center"
+        android:text="⚙"
+        android:textColor="#54648a"
+        android:textSize="15sp" />
+</FrameLayout>

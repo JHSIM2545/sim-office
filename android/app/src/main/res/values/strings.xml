@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SIM Office</string>
+    <string name="settings_title">SIM Office 위젯 설정</string>
+    <string name="widget_name">SIM Office 현황판</string>
+    <string name="widget_desc">SIM Office (심 오피스) 7인 직원의 상태·현재 업무·진행률을 보여 주는 현황판 위젯</string>
+</resources>

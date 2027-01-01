@@ -1,0 +1,102 @@
+[
+ {
+  "path": "AI-Office",
+  "id": "1kucdPHxJ_A13b7X5sa3ljAock7oO_uw8",
+  "url": "https://drive.google.com/drive/folders/1kucdPHxJ_A13b7X5sa3ljAock7oO_uw8"
+ },
+ {
+  "path": "inbox",
+  "id": "1DlxOYUenSLsrirNZVTsbHcSr3L9M0nup",
+  "url": "https://drive.google.com/drive/folders/1DlxOYUenSLsrirNZVTsbHcSr3L9M0nup"
+ },
+ {
+  "path": "outbox",
+  "id": "18BmaKAG8j7auxyYFjtc5OrwX6KKoT0JF",
+  "url": "https://drive.google.com/drive/folders/18BmaKAG8j7auxyYFjtc5OrwX6KKoT0JF"
+ },
+ {
+  "path": "shared",
+  "id": "16Rd9qXZXbesvD-Zwa5Gpb6-G0QOfHOKP",
+  "url": "https://drive.google.com/drive/folders/16Rd9qXZXbesvD-Zwa5Gpb6-G0QOfHOKP"
+ },
+ {
+  "path": "workboard",
+  "id": "1qL3TqvAyLsAJ7TtQsK-DXPygkkeAAWPc",
+  "url": "https://drive.google.com/drive/folders/1qL3TqvAyLsAJ7TtQsK-DXPygkkeAAWPc"
+ },
+ {
+  "path": "inbox/pickle",
+  "id": "19qdWJsc5WGPPYHlYGGWMcxDh5jGzZ54U",
+  "url": "https://drive.google.com/drive/folders/19qdWJsc5WGPPYHlYGGWMcxDh5jGzZ54U"
+ },
+ {
+  "path": "inbox/claude",
+  "id": "1gwbmuJxsq230REx8f4miHwq7qCU-9DEG",
+  "url": "https://drive.google.com/drive/folders/1gwbmuJxsq230REx8f4miHwq7qCU-9DEG"
+ },
+ {
+  "path": "inbox/gemini",
+  "id": "1rREb9NCV80WKwET0z5DcOTroFCNXllyj",
+  "url": "https://drive.google.com/drive/folders/1rREb9NCV80WKwET0z5DcOTroFCNXllyj"
+ },
+ {
+  "path": "inbox/gpt",
+  "id": "1ZRbuInpqfqimzltCbgE2NR7VTaRv35QX",
+  "url": "https://drive.google.com/drive/folders/1ZRbuInpqfqimzltCbgE2NR7VTaRv35QX"
+ },
+ {
+  "path": "inbox/muse",
+  "id": "1SjV2QKHLLMe2KNCwqQWWvlIqmElYMTnM",
+  "url": "https://drive.google.com/drive/folders/1SjV2QKHLLMe2KNCwqQWWvlIqmElYMTnM"
+ },
+ {
+  "path": "inbox/bird",
+  "id": "1Bdq2FvZIedpGwjKSirCcxFER0oqTyXZ7",
+  "url": "https://drive.google.com/drive/folders/1Bdq2FvZIedpGwjKSirCcxFER0oqTyXZ7"
+ },
+ {
+  "path": "outbox/pickle",
+  "id": "1Azck0IcRESis8Aohy5CVcbGveOLrqp5q",
+  "url": "https://drive.google.com/drive/folders/1Azck0IcRESis8Aohy5CVcbGveOLrqp5q"
+ },
+ {
+  "path": "outbox/claude",
+  "id": "1a3SRDgt_83OROcJuT7HIxcX_xH3wUk_g",
+  "url": "https://drive.google.com/drive/folders/1a3SRDgt_83OROcJuT7HIxcX_xH3wUk_g"
+ },
+ {
+  "path": "outbox/gemini",
+  "id": "1kQlYI1OWHt4nUSlAnxtqLDf1FecHGeA7",
+  "url": "https://drive.google.com/drive/folders/1kQlYI1OWHt4nUSlAnxtqLDf1FecHGeA7"
+ },
+ {
+  "path": "outbox/gpt",
+  "id": "1gIB8HpML3cOBetUjgZ99HCOOuXg8Y57U",
+  "url": "https://drive.google.com/drive/folders/1gIB8HpML3cOBetUjgZ99HCOOuXg8Y57U"
+ },
+ {
+  "path": "outbox/muse",
+  "id": "1ayB8LkoucsFwSQ1NZcoRaHfP_UOesvOj",
+  "url": "https://drive.google.com/drive/folders/1ayB8LkoucsFwSQ1NZcoRaHfP_UOesvOj"
+ },
+ {
+  "path": "outbox/bird",
+  "id": "1SKBK9Fl0_eSs4QLmN-uaQQEinOfMR_Xr",
+  "url": "https://drive.google.com/drive/folders/1SKBK9Fl0_eSs4QLmN-uaQQEinOfMR_Xr"
+ },
+ {
+  "path": "skills",
+  "id": "1kIib4YwveGWNEIZi1f7YuLAYeSvXMvF4",
+  "url": "https://drive.google.com/drive/folders/1kIib4YwveGWNEIZi1f7YuLAYeSvXMvF4"
+ },
+ {
+  "path": "inbox/all",
+  "id": "1-LEXUDBYOn6UL-EQqKLorngu89DP9xks",
+  "url": "https://drive.google.com/drive/folders/1-LEXUDBYOn6UL-EQqKLorngu89DP9xks"
+ },
+ {
+  "path": "outbox/all",
+  "id": "1v_BpRr6j5cVvg_7l7013Gfwj0nCVqd30",
+  "url": "https://drive.google.com/drive/folders/1v_BpRr6j5cVvg_7l7013Gfwj0nCVqd30"
+ }
+]

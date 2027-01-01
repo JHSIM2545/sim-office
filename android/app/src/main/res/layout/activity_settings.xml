@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#eef2fb"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="⚙ SIM Office 위젯 설정"
+            android:textColor="#1d2942"
+            android:textSize="19sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#ffffff"
+            android:lineSpacingExtra="3dp"
+            android:padding="12dp"
+            android:text="홈 화면의 ‘SIM Office 현황판’ 위젯은 Supabase의 office_presence · office_tasks(working/review)를 읽어 7인 상태·업무·진행률을 보여 줍니다.\n\n· Project URL과 anon(public) key를 넣으면 실시간 연결로 바뀝니다(15분 자동 + ↻ 즉시 갱신).\n· 비워 두면 7인 조직도 데모 상태를 표시합니다.\n· 입력값은 이 기기에만 저장되며 앱 코드·APK·공개 저장소에는 들어가지 않습니다."
+            android:textColor="#4d5c7d"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Supabase Project URL"
+            android:textColor="#33405f"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/urlEt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#ffffff"
+            android:hint="https://<project-ref>.supabase.co"
+            android:inputType="textUri"
+            android:padding="10dp"
+            android:singleLine="true"
+            android:textColor="#1d2942"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="anon (public) key"
+            android:textColor="#33405f"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/keyEt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="#ffffff"
+            android:hint="eyJhbGciOi…"
+            android:inputType="textPassword"
+            android:padding="10dp"
+            android:singleLine="true"
+            android:textColor="#1d2942"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/statusTv"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#e8f1ff"
+            android:padding="10dp"
+            android:text="데이터 소스: 데모"
+            android:textColor="#174ea6"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/saveBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="#4f46e5"
+            android:text="💾 저장하고 위젯 새로 고침"
+            android:textColor="#ffffff"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/refreshBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#0ea5e9"
+            android:text="↻ 지금 갱신"
+            android:textColor="#ffffff"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/openBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#14b8a6"
+            android:text="🏢 SIM Office 열기"
+            android:textColor="#ffffff"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/clearBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#94a3b8"
+            android:text="연결 정보 지우기 (데모로)"
+            android:textColor="#ffffff" />
+    </LinearLayout>
+</ScrollView>

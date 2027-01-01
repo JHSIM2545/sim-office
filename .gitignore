@@ -1,0 +1,21 @@
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+.idea/
+
+# local scratch / measurement
+.measure/
+tests/*
+!tests/verify_sim_office.py
+__pycache__/
+*.pyc
+
+# old prototype capture images (v1/v2/v3) — keep only SIM Office 7인 previews
+preview_*.png
+!preview_sim_office_*.png
+
+# other concurrent handoff work (not part of this app repo)
+messenger/
