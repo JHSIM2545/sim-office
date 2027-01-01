@@ -42,7 +42,7 @@ packet_version: sim-office-v1
 2. 25% · 50% · 75% 도달 시마다 `office_update_progress` RPC로 보고
 3. 100% → `status=review` + 산출물 `office_share_artifact` 등록 → 검수·승인 → `done`
 4. 보고 예시: `POST /rest/v1/rpc/office_update_progress {"p_task_id":"<task_id>","p_progress":50,"p_status":"working","p_note":"진행 중"}`
-5. 워크보드: `workboard.html` · localStorage `ai-office-v2-state` · BroadcastChannel `ai-office-sync` · 테이블 `office_tasks` / `office_events`
+5. 워크보드: `workboard.html` · localStorage `ai-office-real-v1` · BroadcastChannel `ai-office-sync-real` · 테이블 `office_tasks` / `office_events`
 
 ## origin 체크인 규칙
 | origin | 의미 |

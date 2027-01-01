@@ -115,7 +115,7 @@ AI-Office/                              1kucdPHxJ_A13b7X5sa3ljAock7oO_uw8
   "channel": { "type": "공용 우편함", "detail": "Google Drive AI-Office/inbox/claude" },
   "workboard": {
     "page": "workboard.html",
-    "storage_key": "ai-office-v2-state",
+    "storage_key": "ai-office-real-v1",
     "supabase_table": "office_tasks",
     "supabase_rpc": "office_update_progress"
   },

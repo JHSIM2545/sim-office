@@ -696,7 +696,7 @@ on conflict (id) do update
 -- 2) 25% · 50% · 75% 도달 시마다 같은 RPC로 진도 보고 (last_report_at 자동 갱신)
 -- 3) 100% 완료: {"p_task_id":"{uuid}","p_progress":100,"p_status":"review","p_note":"완료 — 검수 요청"}
 -- 4) 산출물: POST /rest/v1/rpc/office_share_artifact {p_task_id, p_agent_id, p_title, p_kind, p_url, p_summary}
--- 5) 워크보드: workboard.html · localStorage 'ai-office-v2-state' · BroadcastChannel 'ai-office-sync'
+-- 5) 워크보드: workboard.html · localStorage 'ai-office-real-v1' · BroadcastChannel 'ai-office-sync-real'
 --    (보고 30초 이상 없으면 office_task_board.report_overdue = true → '보고 대기' 표시)
 --
 -- ▣ 대체 배정(Fallback) 기록 예시 — fallback_reason ∈ {urgent, busy, quota_off}

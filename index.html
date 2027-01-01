@@ -27,11 +27,12 @@
     <div class="stats" id="topStats" aria-label="현황 요약"></div>
 
     <div class="hud-actions">
+      <button class="btn-real is-off" id="realBtn" type="button" title="실데이터 연결 — Supabase URL·anon key로 office_presence·office_messages 불러오기">🔌 <span class="real-lbl" id="realBtnTxt">실데이터 미연결</span></button>
       <button class="btn-chat" id="chatBtn" type="button" title="공통 명령창(단톡방) — 누구든 불러서 오더·진도 보고·피클 실장 동석">💬 <span class="chat-lbl">단톡방</span></button>
       <button class="btn-auto is-on" id="autoBtn" type="button" aria-pressed="true" title="자율 생활·업무 엔진 ON/OFF — 켜면 아무것도 누르지 않아도 사무실이 스스로 움직입니다">🤖 자율 ON</button>
       <a class="btn-wb" id="wbLink" href="workboard.html" title="공용 워크보드 페이지로 이동">📋 <span class="wb-lbl">워크보드</span></a>
       <button class="btn-meet" id="meetBtn" type="button" title="전 직원을 회의실로 소집합니다">📢 회의 소집</button>
-      <button class="btn-reset" id="resetBtn" type="button" title="저장된 상태를 지우고 처음 상태로 되돌립니다">↺ 초기화</button>
+      <button class="btn-reset" id="resetBtn" type="button" title="저장된 상태를 지우고 진짜 빈 실데이터 상태로 되돌립니다">↺ 초기화</button>
     </div>
   </header>
 
@@ -64,7 +65,7 @@
       <div class="cmd-bar" id="commandBar">
         <form class="cmd-row" id="cmdForm" autocomplete="off">
           <span class="cmd-ic" aria-hidden="true">⚡</span>
-          <input id="cmdInput" type="text" placeholder="예: 일일 영업일보 통계 분석해서 문서·이미지까지" aria-label="비서실 명령 입력">
+          <input id="cmdInput" type="text" placeholder="예: 주간 보고서 초안 정리해서 문서·이미지까지" aria-label="비서실 명령 입력">
           <select id="cmdAssignee" aria-label="담당 직원 지정"></select>
           <select id="cmdMode" aria-label="지시 방식 선택">
             <option value="auto">🤖 자동(연출)</option>
@@ -101,7 +102,7 @@
     <div class="chat-quick" id="chatQuick"></div>
     <form class="chat-form" id="chatForm" autocomplete="off">
       <div class="chat-input-row">
-        <input id="chatInput" type="text" placeholder="예: @클로드 야구게임 UI 확인해서 수정해 / @에이닷올 거래처 전화 대신 걸어줘 / @뮤즈 일 어디까지 됐어?" aria-label="공통 명령 입력">
+        <input id="chatInput" type="text" placeholder="예: @클로드 업무 지시: … / @전체 보고 — 직접 등록한 실제 업무는 워크보드에 저장됩니다" aria-label="공통 명령 입력">
       </div>
       <div class="chat-btn-row">
         <button class="chat-btn order" id="chatOrderBtn" type="button">📨 지시</button>
@@ -122,6 +123,35 @@
         <button class="drive-close" id="driveClose" type="button" aria-label="닫기">✕</button>
       </div>
       <div class="drive-body" id="driveBody"></div>
+    </div>
+  </div>
+
+  <div class="drive-modal" id="realModal" role="dialog" aria-modal="true" aria-labelledby="realModalTitle">
+    <div class="drive-card real-card">
+      <div class="drive-head">
+        <span class="drive-logo" aria-hidden="true">🔌</span>
+        <div class="drive-head-txt">
+          <h3 id="realModalTitle">🔌 실데이터 연결 — Supabase</h3>
+          <p>office_presence(7인 실제 상태) · office_messages(실제 지시·보고) 불러오기</p>
+        </div>
+        <button class="drive-close" id="realClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="drive-body" id="realBody">
+        <form id="realForm" class="real-form" autocomplete="off">
+          <label class="real-fld" for="realUrl"><span>Supabase URL</span>
+            <input id="realUrl" type="url" inputmode="url" placeholder="https://<project>.supabase.co" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="real-fld" for="realKey"><span>anon public key</span>
+            <input id="realKey" type="password" placeholder="eyJhbGciOi… (anon public key)" spellcheck="false" autocomplete="new-password">
+          </label>
+          <p class="drive-note">입력한 URL과 anon public key는 <b>이 기기 localStorage</b>에만 저장하며 공개 저장소·서버로 보내지 않습니다. 연결하면 이 주소로 <code>office_presence</code>·<code>office_messages</code>만 읽습니다(fetch).</p>
+          <div class="real-status" id="realStatus"></div>
+          <div class="real-actions">
+            <button class="drive-open real-connect" type="submit" id="realConnect">🔗 연결 · 지금 불러오기</button>
+            <button class="btn-real is-off" type="button" id="realDisconnect">연결 해제</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 

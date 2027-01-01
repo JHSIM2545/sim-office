@@ -1,8 +1,13 @@
 # 🏢 SIM Office (심 오피스) — 3D 디오라마 · 자율 Living Office · 7인
 
 실제 사무실 3D 디오라마(`assets/office-bg.jpg`) 위에서 **AI 직원 7명이 스스로 살아 움직이며 일하는** 가상 오피스 게임 화면입니다.
-의존성 없는 순수 HTML/CSS/JS 이며, 모든 상태는 `localStorage` 키 **`ai-office-v2-state`** 와 **`BroadcastChannel('ai-office-sync')`** 로
+의존성 없는 순수 HTML/CSS/JS 이며, 모든 상태는 `localStorage` 키 **`ai-office-real-v1`** 와 **`BroadcastChannel('ai-office-sync-real')`** 로
 오피스(`index.html`) ↔ 공용 워크보드(`workboard.html`)가 실시간 동기화됩니다.
+
+> **🧹 실데이터 전용(Real-Data-Only) 전환 완료** — 가짜 데모 시드 업무 15건 · 가짜 산출물 8건 · 가짜 활동 로그 · 자율 가짜 업무/진도/승인/산출물 생성(자율 연출·스케줄러·모닝 브리핑 시연 버튼)을 **전면 제거**했습니다.
+> 초기 `tasks = []` · `artifacts = []` · `events = []`. 옛 데모 캐시(`ai-office-v2-state`)와 새 키에 남은 데모 ID(`t-…`·`art-seed-…`)는 불러올 때 자동 폐기됩니다.
+> 시각 생활 모션(산책·커피·소파·졸음·복사기·동료 인사)과 UI·포커스 수정·7인 캐릭터·Drive 명판·단톡방·업무지시 윈도우는 그대로 보존합니다.
+> 실제 데이터는 ① 사용자가 직접 등록한 업무(workboard `＋ 업무 등록` · 업무지시 윈도우 · 단톡방) ② 상단 HUD **🔌 실데이터 연결** 모달에 입력한 Supabase URL·anon public key(이 기기 `localStorage` `ai-office-real-config`에만 저장)로 읽는 `office_presence`·`office_messages` 뿐입니다.
 
 | 구분 | 주소 / 경로 |
 |---|---|
@@ -29,7 +34,9 @@
 | `android/` | **Android 래퍼 앱 (Kotlin + WebView) + 대형 현황판 홈 위젯** (`com.simoffice.app`) |
 | `.github/workflows/pages.yml` | GitHub Pages 배포 워크플로 |
 | `.github/workflows/build-apk.yml` | JDK 17 + Gradle → `SimOffice.apk` 빌드 → Release `sim-office-latest` 업로드 |
-| `tests/verify_sim_office.py` | 7인 Playwright 검증 + 최종 캡처 |
+| `tests/verify_real_data.py` | 실데이터 전용 검증 + 최종 캡처 (`preview_real_desktop.png` · `preview_real_fold.png` · `preview_real_mobile.png` · `preview_real_workboard.png`) |
+| `tests/verify_focus_fix.py` | 입력칸 포커스 유지 회귀 검증 |
+| `tests/verify_fold_fix.py` | 폴더블 펼침 문서 스크롤 · Work Board 가림 수정 검증 |
 | `preview_sim_office_desktop.png` | PC 1280×800 첫 화면 — 에이닷올 주임이 중앙 오른쪽 책상에서 작업 중 |
 | `preview_sim_office_chat.png` | 💬 단톡방 — `@에이닷올` 오더 · 피클 실장 동석 · 진도 보고 · 전달 배지 |
 | `preview_sim_office_mobile.png` | 모바일 390×844 — Work Board 7행 높이 보정 |
@@ -40,8 +47,9 @@
 ```bash
 # 로컬 실행 (아무 정적 서버나 가능)
 python3 -m http.server 8765          # → http://127.0.0.1:8765/index.html · /workboard.html
-# 검증 + 최종 캡처
-python3 tests/verify_sim_office.py
+# 실데이터 전용 검증 + 최종 캡처
+python3 tests/verify_real_data.py
+python3 tests/verify_focus_fix.py
 ```
 
 ## 확정 조직도 — AI 직원 7명
@@ -106,8 +114,9 @@ python3 tests/verify_sim_office.py
 ### 8) 공용 워크보드 (`workboard.html`)
 KPI(전체 · 진행 중 · 회의/지시 · 보고/검수 · 완료 · 활성 AI `n / 7`) · AI 필터 8개(전체+7인) · 칸반 ↔ 리스트 · `＋ 업무 등록` · 활동 피드 · API 안내. `localStorage + BroadcastChannel` 양방향 동기화.
 
-### 9) 🤖 자율 모드 (기본 ON)
-유휴 산책(커피·소파·복사기·체스·풋볼·동료 대화·책상 졸음) · 작업 중 미세 타이핑/말풍선 로테이션/복사기·Drive 자료실 심부름 · 자율 업무 순환(100% → 보고 → 승인 → 산출물 → 핸드오프 → 새 소일거리) · 25~40초 자율 이벤트 · 방해 금지(입력 중 양보).
+### 9) 🤖 자율 모드 (기본 ON · 시각 생활 모션 전용)
+유휴 산책(커피·소파·복사기·체스·풋볼·동료 대화·책상 졸음) · 실제 업무가 있는 직원의 미세 타이핑/말풍선 로테이션/복사기·Drive 자료실 심부름 · 방해 금지(입력 중 양보).
+**실데이터 모드에서는 자율 ON이라도 가짜 업무를 만들거나(`source:'auto'`), 진행률을 자동으로 올리거나, 가짜 「드라이브 정리 완료」·「승인 완료」·「산출물 생성」을 만들지 않습니다.** 업무의 상태·진행률은 사용자가 등록·변경한 값(또는 실데이터)만 표시합니다.
 
 ### 10) 💬 단톡방 — 공통 명령창
 수신자 칩 **`@전체 @피클 @클로드 @재미나이 @GPT @뮤즈 @버드 @에이닷올`** · `☑ 🤝 피클 실장 동석`(사전 브리핑·리스크·후속 조치 + 실장실 앞 huddle) · `📨 지시` / `📊 진도 보고` · 전달 모드 `⚡ 직접 webhook` / `🧭 간접(피클 실장 브리지)` · 전달 상태 배지 + `📋 지시서 복사`.
@@ -152,7 +161,7 @@ Google Drive **`AI-Office/skills/`** 폴더에도 같은 7개 파일이 업로�
   "skill_summary": "SKT 에이닷올(A.ll) — 지사장님 본인 번호 전화 대신 걸기, 통화 녹음/AI 요약·회의록, 공공 증명서 79종·정부 혜택, KTX 예매",
   "origin_default": "office_direct",
   "channel": { "type": "SKT 에이닷올 (A.ll)", "detail": "전화 대신 걸기 · 통화 요약 · 증명서/KTX" },
-  "workboard": { "page": "workboard.html", "storage_key": "ai-office-v2-state", "broadcast_channel": "ai-office-sync", "supabase_table": "office_tasks", "supabase_rpc": "office_update_progress" },
+  "workboard": { "page": "workboard.html", "storage_key": "ai-office-real-v1", "broadcast_channel": "ai-office-sync-real", "supabase_table": "office_tasks", "supabase_rpc": "office_update_progress" },
   "instructions_ko": "[업무 지시] … ■ 필수 요건 — 공용 워크보드 실시간 진도 등록 필수 (해제 불가) …"
 }
 ```

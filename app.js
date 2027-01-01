@@ -13,10 +13,16 @@
   'use strict';
 
   /* ============ 0. 유틸 ============ */
-  const STORAGE_KEY = 'ai-office-v2-state';
-  const SYNC_CHANNEL = 'ai-office-sync';
-  const REVIEW_MS = 25000;        // 검수 대기 → 자동 승인까지
-  const REPORT_MS = 3200;         // 보고 도착 → 자동 승인
+  // 실데이터 전용(Real-Data-Only) — 가짜 데모 시드 없음. 키 버전을 올려 옛 데모 캐시(ai-office-v2-state)는 자동 폐기.
+  const STORAGE_KEY = 'ai-office-real-v1';
+  const SYNC_CHANNEL = 'ai-office-sync-real';
+  const STATE_V = 3;
+  const CONFIG_KEY = 'ai-office-real-config';   // Supabase URL + anon key (기기 localStorage 에만 저장)
+  const LEGACY_DEMO_TASK_IDS = ['t-sec', 't-doc', 't-alba', 't-stat', 't-game', 't-call', 't-mail', 't-callprev', 't-alba0', 't-statprev', 't-mail0', 't-dprev', 't-brief0', 't-gprev', 't-recprev'];
+  const isLegacyDemoTask = (t) => !t || LEGACY_DEMO_TASK_IDS.includes(t.id) || t.source === 'auto' || t.source === 'secretary' || t.source === 'seed';
+  const isLegacyDemoArtifact = (a) => !a || /^art-seed-/.test(String(a.id || ''));
+  const REVIEW_MS = 25000;        // (미사용) 자동 승인 없음 — 실데이터 모드
+  const REPORT_MS = 3200;         // (미사용) 자동 승인 없음 — 실데이터 모드
   const KICKOFF_MS = 5800;        // 분장 회의 진행 시간
   const MEETING_MS = 48000;       // 회의 자동 종료
   const REST_MS = 30000;          // 수동 휴식/졸기 지속
@@ -138,16 +144,6 @@
   };
   const KICK_ROLE = { pickle: '명령수행·성과분석', claude: '코딩·툴', gemini: '문서·정보', gpt: '그림·알바', muse: '일보·통계', bird: '메일·요약', all: '전화대행·회의록' };
 
-  const ROLE_ARTIFACT = {
-    pickle: { type: 'doc', suffix: '요약 보고', ext: 'md', summary: '성과분석 요약 · 지사장님 보고용 3줄 · 결정 필요 사항' },
-    claude: { type: 'code', suffix: '툴 빌드', ext: 'html', summary: 'korean_series_2026.html 반영 · 모바일 빌드 확인 완료' },
-    gemini: { type: 'doc', suffix: '문서 정리', ext: 'docx', summary: '출처·확인일 포함 · 문서 초안' },
-    gpt: { type: 'image', suffix: '그림 시안', ext: 'png', summary: '1024×1024 · ChatGPT 무료 한도 사용', caption: '에스원 북서울지사' },
-    muse: { type: 'data', suffix: '통계표', ext: 'xlsx', summary: '일일 영업일보 집계 · 추이 차트 포함' },
-    bird: { type: 'doc', suffix: '정리 노트', ext: 'md', summary: '메일 분류·요약 결과 · 중요 메일 3줄 요약' },
-    all: { type: 'doc', suffix: '통화 요약', ext: 'md', summary: '통화 녹음 AI 요약 · 회의록 정리 · 후속 일정 제안' }
-  };
-
   // 명령 라우팅 키워드 — 확정 조직도 기준 (문장에 먼저 나온 순서대로 최대 3단계 협업 체인)
   const ROUTES = [
     { id: 'all', src: '에이닷|에이닷올|전화 ?대신|대신 ?걸|전화 ?걸|통화 ?녹음|녹음|회의록|증명서|정부 ?혜택|민원|ktx|기차표|열차표|예매' },
@@ -158,26 +154,22 @@
     { id: 'bird', src: '메일|이메일|mail|받은편지|수신함|구독' },
     { id: 'pickle', src: '전화|통화|대행|성과분석|분장|모닝|브리핑|종합' }
   ];
+  // 명령 예시 — 입력칸 채우기용 문구일 뿐, 누르기 전에는 어떤 업무도 등록되지 않는다.
   const CHIP_COMMANDS = [
-    '일일 영업일보 통계 분석해서 문서·이미지까지',
-    '코딩 툴 만들어서 성과분석 보고',
-    '노원구 입찰공고 문서 정리해서 현수막 그림까지',
-    '거래처 전화 대신 걸어 통화 요약·회의록까지'
+    '주간 보고서 초안 정리해서 문서로',
+    '자료 조사해서 문서·이미지로 정리',
+    '거래처에 확인 전화 대신 걸어줘',
+    '업무 자동화 툴 만들어서 보고'
   ];
-  const DEMO_ACTIONS = [
-    { id: 'visit', label: '🏃 실장이 가서 지시' },
-    { id: 'summon', label: '📞 불러서 지시' },
-    { id: 'kickoff', label: '🏢 회의실 분장' },
-    { id: 'briefing', label: '🌅 모닝 브리핑' }
-  ];
+  // 시연용 가짜 업무 생성 버튼(DEMO_ACTIONS)은 실데이터 전환에서 제거됨.
   const AGENT_CHIPS = {
-    pickle: ['북서울 마감 성과분석 요약', '업체 확인 전화 대행', '오늘 결정 필요 사항 정리'],
-    claude: ['야구게임 기능 버그 수정·빌드', '업무 자동화 웹툴 제작', '타자 스윙 모션 다시 반영'],
-    gemini: ['노원구 입찰공고 문서 정리', '거래처 정보 DB 업데이트', '주간 보고서 문서 초안'],
-    gpt: ['현수막용 배경 그림 생성', '슬로건 일러스트 시안 1장', '카드뉴스용 짤 이미지 3장'],
-    muse: ['일일 영업일보 통계 집계', '쿠팡 앱 후기 원격 작성', '이번 주 영업전략 정리'],
-    bird: ['미읽음 중요 메일 분류·요약', '구독·보안 알림 메일 정리', '받은편지함 정리'],
-    all: ['거래처에 전화 대신 걸어 연결해줘', '오늘 통화 녹음 요약해서 회의록 정리해', '정부 혜택·증명서 발급 방법 알려줘', '내일 서울→부산 KTX 예매해줘']
+    pickle: ['오늘 처리할 일 정리해줘', '진행 상황 요약해줘'],
+    claude: ['웹툴 코드 수정·빌드', '버그 원인 확인해서 고쳐줘'],
+    gemini: ['조사 결과를 문서로 정리', '자료 비교표 만들어줘'],
+    gpt: ['배경 그림 시안 만들어줘', '카드뉴스용 이미지 만들어줘'],
+    muse: ['통계표로 집계해줘', '영업 현황 정리해줘'],
+    bird: ['메일 분류해서 요약해줘', '중요 메일 알려줘'],
+    all: ['거래처에 전화 대신 걸어줘', '통화 요약 회의록 정리해줘', '증명서 발급 방법 알려줘', 'KTX 예매해줘']
   };
 
   /* ---------- Google Drive 자료실 (AI-Office 공용 폴더) ---------- */
@@ -189,6 +181,18 @@
     inbox: 'https://drive.google.com/drive/folders/1DlxOYUenSLsrirNZVTsbHcSr3L9M0nup',
     outbox: 'https://drive.google.com/drive/folders/18BmaKAG8j7auxyYFjtc5OrwX6KKoT0JF'
   };
+  // 실제로 Google Drive AI-Office/skills 폴더(ID 1kIib4YwveGWNEIZi1f7YuLAYeSvXMvF4)에 올라가 있는 파일들만 — README.md + skills 7종
+  const DRIVE_SKILLS_URL = 'https://drive.google.com/drive/folders/1kIib4YwveGWNEIZi1f7YuLAYeSvXMvF4';
+  const DRIVE_REAL_FILES = [
+    { name: 'README.md', kind: 'doc', where: 'AI-Office', local: 'README.md' },
+    { name: 'all.md', kind: 'doc', where: 'skills', local: 'skills/all.md' },
+    { name: 'bird.md', kind: 'doc', where: 'skills', local: 'skills/bird.md' },
+    { name: 'claude.md', kind: 'doc', where: 'skills', local: 'skills/claude.md' },
+    { name: 'gemini.md', kind: 'doc', where: 'skills', local: 'skills/gemini.md' },
+    { name: 'gpt.md', kind: 'doc', where: 'skills', local: 'skills/gpt.md' },
+    { name: 'muse.md', kind: 'doc', where: 'skills', local: 'skills/muse.md' },
+    { name: 'pickle.md', kind: 'doc', where: 'skills', local: 'skills/pickle.md' }
+  ];
 
   /* ============ 2. 무대 좌표 — office-bg.jpg(1672×941) 실측 % ============ */
   const SPOTS = {
@@ -265,14 +269,7 @@
     bird: ['노트북으로 메일 분류 중…', '중요 메일 요약 중…', '받은편지함 정리 중!'],
     all: ['노트북으로 통화 요약 정리 중…', '회의록 작성 중!', '대신 걸 전화번호 확인 중…']
   };
-  const AUTO_CHORES = {
-    claude: ['야구게임 타격 모션 미세 조정·빌드', '업무 자동화 웹툴 버그 점검', '홈봇 위젯 동작 확인·빌드'],
-    gemini: ['노원구 입찰공고 신규 건 정리', '거래처 정보 DB 최신화', '주간 회의록 문서 초안'],
-    gpt: ['현수막 배경 시안 추가 생성 (무료 한도)', '카드뉴스용 짤 이미지 2장', '슬로건 일러스트 변형 시안'],
-    muse: ['일일 영업일보 주간 추이 집계', '이번 주 영업전략 메모 정리', '해약·수주 현황 통계표 갱신'],
-    bird: ['미읽음 메일 분류·요약', '구독·보안 알림 메일 정리', '받은편지함 라벨 정리'],
-    all: ['거래처 확인 전화 대신 걸기·통화 요약', '주간 통화 녹음 회의록 정리', '정부 혜택·증명서 안내 조사', 'KTX 예매 일정 확인']
-  };
+  const AUTO_CHORES = {};   // 실데이터 모드 — 자동으로 지어내는 업무 없음
   const NODES = {
     T1: [40.0, 21.5], T2: [46.0, 23.0], T3: [45.0, 31.0], T5: [68.0, 22.5], P1: [54.6, 22.5],
     C0: [49.0, 41.0], C1: [55.5, 42.5], C2: [55.5, 52.5], C3: [54.0, 63.0], C4: [54.0, 72.5],
@@ -511,171 +508,156 @@
     };
   });
 
-  /* ============ 5. 초기 데이터(데모 시드) ============ */
-  function makeSeedTask(cfg, t0) {
-    const rate = AGENT_MAP[cfg.assignee].rate;
-    const t = {
-      id: cfg.id, title: cfg.title, desc: cfg.desc || '', assignee: cfg.assignee,
-      status: cfg.status, progress: cfg.progress || 0,
-      parentId: cfg.parentId || null, needsReview: true, autoReview: true,
-      createdAt: 0, startedAt: null, reviewSince: null, doneAt: null,
-      milestones: [], logs: [], artifactIds: cfg.artifactIds || [], source: 'secretary',
-      artifactTitle: cfg.artifactTitle || null, caption: cfg.caption || null,
-      require_progress_report: true, dispatch_status: 'dispatched', dispatch_packet: null,
-      last_report_at: null, progress_reports: []
-    };
-    if (cfg.status === 'done') {
-      t.doneAt = cfg.doneAt; t.progress = 100;
-      t.startedAt = cfg.doneAt - Math.round(100 / rate) * 1000;
-      t.createdAt = t.startedAt - 30000; t.milestones = [25, 50, 75];
-      t.last_report_at = cfg.doneAt; t.dispatch_status = 'dispatched';
-    } else if (cfg.status === 'queued') {
-      t.createdAt = cfg.createdAt || (t0 - 9 * 60e3);
-    } else if (cfg.status === 'review') {
-      t.progress = 100; t.reviewSince = t0;
-      t.startedAt = t0 - Math.round(100 / rate) * 1000;
-      t.createdAt = t.startedAt - 25000; t.milestones = [25, 50, 75];
-      t.last_report_at = t0; t.dispatch_status = 'dispatched';
-    } else {
-      t.startedAt = Math.round(t0 - (cfg.progress / rate) * 1000);
-      t.createdAt = t.startedAt - 25000;
-      t.milestones = cfg.progress >= 75 ? [25, 50, 75] : cfg.progress >= 50 ? [25, 50] : cfg.progress >= 25 ? [25] : [];
-      t.last_report_at = t0 - Math.round(4000 + pseudo(cfg.id) * 6000);
-      t.dispatch_status = 'dispatched';
-    }
-    if (t.startedAt) {
-      t.logs.push({ t: t.createdAt, who: 'pickle', text: cfg.chainNote || ('업무 배정 — ' + cfg.title) });
-      t.logs.push({ t: t.startedAt, who: cfg.assignee, text: '작업 시작 · 워크보드 등록' });
-      const lines = cfg.lines || [];
-      const spanEnd = t.doneAt || t.reviewSince || t0;
-      lines.forEach((ln, i) => {
-        const frac = (i + 1) / (lines.length + 1);
-        const tt = Math.round(t.startedAt + (spanEnd - t.startedAt) * frac * 0.94);
-        t.logs.push({ t: tt, who: cfg.assignee, text: ln });
-      });
-      if (t.status === 'review') t.logs.push({ t: t.reviewSince - 2500, who: cfg.assignee, text: '100% 완료 — 보고·검수 요청' });
-      if (t.status === 'done') {
-        t.logs.push({ t: t.doneAt - 18000, who: cfg.assignee, text: '100% 완료 — 보고·검수 요청' });
-        t.logs.push({ t: t.doneAt, who: 'pickle', text: '검수 승인 — 완료' });
-      }
-      t.logs.sort((a, b) => a.t - b.t);
-    } else {
-      t.logs.push({ t: t.createdAt, who: 'pickle', text: cfg.chainNote || '협업 후속 업무 예약' });
-    }
-    return t;
-  }
-
+  /* ============ 5. 초기 데이터 — 실데이터 전용(가짜 시드 없음) ============ */
+  // 초기 tasks · artifacts · events · chat 은 전부 빈 배열. 실제 업무는 사용자가 직접 등록하거나
+  // (workboard.html ＋ 업무 등록 · 오피스 업무지시 · 단톡방) 실데이터 연결(Supabase)로만 들어온다.
   function seed() {
     const t0 = Date.now();
     flash = {};
     Object.keys(SEQS).forEach((k) => delete SEQS[k]);
     AGENTS.forEach((a) => { a.focusTaskId = null; });
-    const mins = (m) => t0 - Math.round(m * 60e3);
-    const tasks = [];
-    const T = (cfg) => { const t = makeSeedTask(cfg, t0); tasks.push(t); return t; };
-
-    T({
-      id: 't-sec', assignee: 'pickle', status: 'working', progress: 52,
-      title: '주간 마감 성과분석 요약',
-      desc: '북서울지사 주간 마감 실적을 성과분석해 지사장님 보고용 3줄 요약과 결정 필요 사항으로 정리',
-      lines: ['성과 지표 취합 시작', '주간 마감 수치 대조 중', '보고 요약 작성 중']
-    });
-
-    T({
-      id: 't-doc', assignee: 'gemini', status: 'working', progress: 64,
-      title: '노원구 입찰공고 문서 정리',
-      desc: '노원구청·나라장터 입찰공고를 문서로 정리하고 만기 도래 단지 정보를 DB에 업데이트',
-      lines: ['입찰공고 12건 수집', '공고문 핵심 항목 정리 중', '거래처 정보 DB 대조 중']
-    });
-    T({
-      id: 't-alba', assignee: 'gpt', status: 'queued', parentId: 't-doc', createdAt: mins(9) + 1000,
-      title: '현수막용 배경 그림 생성 · 알바',
-      desc: '정리된 공고 요약을 바탕으로 현수막에 넣을 배경 그림을 ChatGPT 무료 한도 안에서 생성',
-      chainNote: '협업 후속 업무 예약 — 재미나이 대리 문서 완료 후 착수'
-    });
-    T({
-      id: 't-stat', assignee: 'muse', status: 'queued', parentId: 't-alba', createdAt: mins(9) + 2000,
-      title: '일일 영업일보 통계 집계',
-      desc: '일일 영업일보를 집계해 주간 통계표와 영업전략 메모로 정리',
-      chainNote: '협업 후속 업무 예약 — GPT 사원 그림 완료 후 착수'
-    });
-
-    T({
-      id: 't-game', assignee: 'claude', status: 'working', progress: 38,
-      title: '야구게임 기능 버그 수정·빌드',
-      desc: 'Korean Series 야구게임의 타자 스윙 버그를 수정하고 korean_series_2026.html 모바일 빌드까지 확인',
-      lines: ['버그 재현 확인 중', '스윙 로직 수정 중', '빌드·배포 확인 중']
-    });
-
-    T({
-      id: 't-call', assignee: 'all', status: 'working', progress: 46,
-      title: '거래처 확인 전화 대신 걸기 · 통화 요약',
-      desc: '지사장님 본인 번호로 거래처 담당자에게 전화를 대신 걸어 일정을 확인하고, 통화 녹음을 AI로 요약해 회의록으로 정리',
-      lines: ['전화 대신 걸기 요청 정리', '거래처 담당자 통화 중', '통화 녹음 AI 요약 중']
-    });
-
-    T({
-      id: 't-mail', assignee: 'bird', status: 'review',
-      title: '미읽음 중요 메일 분류·요약',
-      desc: '받은편지함의 미읽음 중요 메일을 분류하고 핵심 내용만 3줄로 요약',
-      lines: ['미읽음 메일 목록 수집', '중요도 분류 중', '요약 초안 작성']
-    });
-
-    T({ id: 't-callprev', assignee: 'pickle', status: 'done', doneAt: mins(18), title: '업체 확인 전화 대행', desc: '경비용역 업체 담당자에게 확인 전화를 걸어 견적·일정을 정리', lines: ['업체 담당자 연결', '견적·일정 확인', '통화 기록 정리'], artifactIds: ['art-seed-call'] });
-    T({ id: 't-alba0', assignee: 'gpt', status: 'done', doneAt: mins(24), title: '슬로건 일러스트 시안 1장 (무료 한도)', desc: '신년 슬로건용 일러스트 시안 1장 — ChatGPT 무료 한도 안에서 생성', lines: ['프롬프트 정리', '무료 한도로 그림 생성'], artifactIds: ['art-seed-alba'] });
-    T({ id: 't-statprev', assignee: 'muse', status: 'done', doneAt: mins(33), title: '일일 영업일보 통계 집계', desc: '일일 영업일보 주차별 수주·해약·마감 추이를 통계표로 집계', lines: ['영업일보 데이터 수집', '주차별 통계표 작성'], artifactIds: ['art-seed-data'] });
-    T({ id: 't-mail0', assignee: 'bird', status: 'done', doneAt: mins(47), title: '구독·보안 알림 메일 정리', desc: '구독·자동결제·보안 알림 메일을 분류해 정리 노트로 요약', lines: ['구독 메일 분류', '보안 알림 확인', '정리 노트 작성'], artifactIds: ['art-seed-mail'] });
-    T({ id: 't-dprev', assignee: 'gemini', status: 'done', doneAt: mins(70), title: '노원구 입찰공고 문서 정리', desc: '노원구 입찰공고를 정리한 문서 초안과 거래처 DB 업데이트', lines: ['공고문 수집', '문서 초안 작성'], artifactIds: ['art-seed-doc'] });
-    T({ id: 't-brief0', assignee: 'pickle', status: 'done', doneAt: mins(6), title: '모닝 브리핑 종합 보고', desc: '뮤즈(영업현황·당일 TA) + 재미나이(날씨·주요 키워드 뉴스) + 버드(중요 메일 요약)를 취합해 지사장님께 최종 종합 보고', lines: ['뮤즈 영업현황·TA 보고 접수', '재미나이 날씨·뉴스 보고 접수', '버드 중요 메일 요약 접수', '종합 보고 작성'], artifactIds: ['art-seed-brief'] });
-    T({ id: 't-gprev', assignee: 'claude', status: 'done', doneAt: mins(120), title: '업무 자동화 웹툴 제작', desc: '반복 업무를 줄이는 자동화 웹툴 제작 및 GitHub Pages 배포', lines: ['화면 구성', '기능 구현·배포'], artifactIds: ['art-seed-game'] });
-    T({ id: 't-recprev', assignee: 'all', status: 'done', doneAt: mins(12), title: '주간 통화 녹음 요약 회의록 정리', desc: '이번 주 통화 녹음을 AI로 요약해 회의록과 후속 일정으로 정리', lines: ['통화 녹음 수집', 'AI 요약', '회의록 정리'], artifactIds: ['art-seed-rec'] });
-
-    S.tasks = tasks;
-    S.artifacts = [
-      { id: 'art-seed-brief', taskId: 't-brief0', agentId: 'pickle', type: 'doc', title: '모닝 브리핑 종합 보고.md', summary: '영업현황·당일 TA + 날씨·주요 키워드 뉴스 + 중요 메일 요약 3줄 종합', createdAt: mins(6) },
-      { id: 'art-seed-call', taskId: 't-callprev', agentId: 'pickle', type: 'doc', title: '업체 확인 전화 대행 기록.md', summary: '업체 2곳 견적·일정 확인 · 후속 연락 필요', createdAt: mins(18) },
-      { id: 'art-seed-alba', taskId: 't-alba0', agentId: 'gpt', type: 'image', title: '슬로건 일러스트 시안.png', summary: '1024×1024 · ChatGPT 무료 한도 사용', caption: '2027 모든 날을\n북서울의 날로', createdAt: mins(24) },
-      { id: 'art-seed-data', taskId: 't-statprev', agentId: 'muse', type: 'data', title: '일일 영업일보 통계표.xlsx', summary: '주차별 수주·해약 추이 · 증감률 -8.4% → +12.1% 회복', createdAt: mins(33) },
-      { id: 'art-seed-mail', taskId: 't-mail0', agentId: 'bird', type: 'doc', title: '구독·보안 알림 메일 정리.md', summary: '구독 6건 · 보안 경고 2건 · 조치 필요 1건', createdAt: mins(47) },
-      { id: 'art-seed-doc', taskId: 't-dprev', agentId: 'gemini', type: 'doc', title: '노원구 입찰공고 정리.docx', summary: '공고 12건 · 만기 도래 단지 9곳 · 출처 링크 포함', createdAt: mins(70) },
-      { id: 'art-seed-game', taskId: 't-gprev', agentId: 'claude', type: 'code', title: '업무 자동화 웹툴.html', summary: 'GitHub Pages 배포 · 모바일 동작 확인', createdAt: mins(120) },
-      { id: 'art-seed-rec', taskId: 't-recprev', agentId: 'all', type: 'doc', title: '주간 통화 요약 회의록.md', summary: '통화 5건 AI 요약 · 결정 사항 3건 · 후속 전화 2건', createdAt: mins(12) }
-    ];
-
-    const ev = (kind, agentId, taskId, minAgo, text) => ({ id: uid('ev'), t: t0 - Math.round(minAgo * 60e3), kind, agentId, taskId, text });
-    S.events = [
-      ev('review', 'bird', 't-mail', 1, '“미읽음 중요 메일 분류·요약” 초안 완성 — 검수 요청 (검수 대기)'),
-      ev('assign', 'all', 't-call', 8, '새 업무 배정 — “거래처 확인 전화 대신 걸기 · 통화 요약” → 에이닷올 주임 (SKT A.ll)'),
-      ev('done', 'all', 't-recprev', 12, '“주간 통화 녹음 요약 회의록 정리” 완료 · 회의록 공유'),
-      ev('done', 'pickle', 't-brief0', 6, '모닝 브리핑 종합 보고 완료 — 뮤즈(영업현황·TA) + 재미나이(날씨·뉴스) + 버드(메일) 취합'),
-      ev('handoff', 'pickle', 't-alba', 9, '협업 체인 예약 — 재미나이 대리 → GPT 사원 → 뮤즈 과장 (3단계)'),
-      ev('assign', 'pickle', 't-doc', 9.5, '새 업무 배정 — “노원구 입찰공고 문서 정리” → 재미나이 대리'),
-      ev('done', 'pickle', 't-callprev', 18, '“업체 확인 전화 대행” 완료 · 통화 기록 공유'),
-      ev('done', 'gpt', 't-alba0', 24, '“슬로건 일러스트 시안 1장 (무료 한도)” 완료 · 그림 시안 공유'),
-      ev('done', 'muse', 't-statprev', 33, '“일일 영업일보 통계 집계” 완료 · 통계표 공유'),
-      ev('done', 'bird', 't-mail0', 47, '“구독·보안 알림 메일 정리” 완료 · 정리 노트 공유'),
-      ev('assign', 'pickle', 't-sec', 15, '주간 마감 성과분석 요약 지시 — 피클 실장이 직접 처리'),
-      ev('assign', 'pickle', 't-mail', 20, '새 업무 배정 — “미읽음 중요 메일 분류·요약” → 버드 사원 (Mail)'),
-      ev('assign', 'pickle', 't-game', 22, '새 업무 배정 — “야구게임 기능 버그 수정·빌드” → 클로드 대리 (코딩·툴 제작)'),
-      ev('done', 'gemini', 't-dprev', 70, '“노원구 입찰공고 문서 정리” 완료 · 문서 초안 공유'),
-      ev('done', 'claude', 't-gprev', 120, '“업무 자동화 웹툴 제작” 완료 · 웹툴 공유')
-    ].sort((a, b) => b.t - a.t);
-
+    S.tasks = [];
+    S.artifacts = [];
+    S.events = [];
+    S.chat = [];
     S.selectedId = 'claude';
     S.tick = 0;
     S.meeting = { presenter: null, since: 0, topic: '' };
     S.assignMode = S.assignMode || 'auto';
     S.offDuty = {};
     S.auto = true; S.autoGptOff = false;
-    S.chat = [];
-    AGENTS.forEach((a) => { a.focusTaskId = null; });
-    setFocus('pickle', 't-sec');
-    setFocus('gemini', 't-doc');
-    setFocus('claude', 't-game');
-    setFocus('bird', 't-mail');
-    setFocus('all', 't-call');
     seedRuntime(true);
+    lastStatsKey = ''; lastWsKey = ''; lastPanelKey = ''; lastChatKey = '';
   }
+
+  /* ============ 5b. 실데이터 연결 — Supabase office_presence · office_messages ============ */
+  // 공개 저장소에 URL·anon key 를 하드코딩하지 않는다. 사용자가 🔌 실데이터 연결 모달에서 입력한
+  // URL + anon key 를 이 기기의 localStorage(CONFIG_KEY)에만 저장하고, 그 값으로만 REST fetch 한다.
+  const REAL = { cfg: null, connected: false, loading: false, error: '', syncedAt: 0, presence: {}, messages: [] };
+  const PR_ST = { working: 'working', review: 'review', meeting: 'meeting', resting: 'resting', sleeping: 'sleeping', off_duty: 'offduty', idle: 'idle' };
+  const PR_LABEL = { working: '작업 중', review: '검수 대기', meeting: '회의 중', resting: '휴식 중', sleeping: '졸고 있음', off_duty: '퇴근', idle: '대기 중' };
+
+  function loadRealCfg() {
+    try {
+      const raw = localStorage.getItem(CONFIG_KEY);
+      if (!raw) return null;
+      const c = JSON.parse(raw);
+      if (!c || !/^https?:\/\//i.test(String(c.url || '').trim()) || !String(c.key || '').trim()) return null;
+      return { url: String(c.url).trim().replace(/\/+$/, ''), key: String(c.key).trim() };
+    } catch (e) { return null; }
+  }
+  function saveRealCfg(c) {
+    try {
+      if (c) localStorage.setItem(CONFIG_KEY, JSON.stringify({ url: c.url.replace(/\/+$/, ''), key: c.key }));
+      else localStorage.removeItem(CONFIG_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function presenceOf(id) { return REAL.connected ? (REAL.presence[id] || null) : null; }
+  function mapRemoteMessage(m) {
+    const sender = String(m.sender || 'system');
+    const from = sender === 'boss' ? 'user' : (getAgent(sender) ? sender : 'system');
+    const rec = Array.isArray(m.recipients) ? m.recipients : [];
+    const to = m.channel === 'all' || !rec.length ? 'everyone' : (getAgent(rec[0]) ? rec[0] : 'everyone');
+    const kindMap = { order: 'order', progress: 'report', report: 'report', alert: 'report' };
+    return {
+      id: 'sb-' + m.id, t: Date.parse(m.created_at) || now(), from, to,
+      text: (m.title ? m.title + ' — ' : '') + (m.body || ''),
+      kind: kindMap[m.msg_type] || 'reply', remote: true, origin: m.origin || '', channel: m.channel || '', msgType: m.msg_type || ''
+    };
+  }
+  function chatAllMessages() {
+    const local = Array.isArray(S.chat) ? S.chat : [];
+    const remote = REAL.connected && REAL.messages.length ? REAL.messages : [];
+    if (!remote.length) return local;
+    return local.concat(remote).sort((a, b) => (a.t || 0) - (b.t || 0));
+  }
+
+  async function fetchRealData(silent) {
+    if (!REAL.cfg) { REAL.connected = false; updateRealBadge(); return false; }
+    if (REAL.loading) return false;
+    REAL.loading = true;
+    if (!silent) updateRealBadge();
+    const headers = { apikey: REAL.cfg.key, Authorization: 'Bearer ' + REAL.cfg.key };
+    try {
+      const [prRes, msRes] = await Promise.all([
+        fetch(REAL.cfg.url + '/rest/v1/office_presence?select=*', { headers }),
+        fetch(REAL.cfg.url + '/rest/v1/office_messages?select=*&order=created_at.desc&limit=80', { headers })
+      ]);
+      if (!prRes.ok || !msRes.ok) throw new Error('HTTP ' + (prRes.ok ? msRes.status : prRes.status));
+      const prows = await prRes.json();
+      const mrows = await msRes.json();
+      const first = !REAL.connected;
+      REAL.presence = {};
+      (Array.isArray(prows) ? prows : []).forEach((r) => { if (r && r.agent_id) REAL.presence[r.agent_id] = r; });
+      const mapped = (Array.isArray(mrows) ? mrows : []).map(mapRemoteMessage);
+      mapped.sort((a, b) => (a.t || 0) - (b.t || 0));
+      const msgChanged = mapped.length !== REAL.messages.length || (mapped.length && REAL.messages.length && mapped[mapped.length - 1].id !== REAL.messages[REAL.messages.length - 1].id);
+      REAL.messages = mapped;
+      REAL.connected = true; REAL.error = ''; REAL.syncedAt = now();
+      if (first || msgChanged) pushEvent('system', 'pickle', null, '실데이터 동기화 — office_presence ' + Object.keys(REAL.presence).length + '명 · office_messages ' + mapped.length + '건');
+      syncAll(); save(); render(true);
+      if (document.body.classList.contains('chat-open')) renderChat(true);
+      return true;
+    } catch (err) {
+      REAL.connected = false;
+      REAL.error = String((err && err.message) || err || '연결 실패');
+      return false;
+    } finally {
+      REAL.loading = false;
+      updateRealBadge();
+      renderRealModalStatus();
+      render(true);
+    }
+  }
+
+  function updateRealBadge() {
+    if (!els.realBtn) return;
+    const txt = els.realBtnTxt || els.realBtn;
+    let label, cls, tip;
+    if (REAL.cfg && REAL.connected) {
+      label = '실데이터 연결됨 · ' + Object.keys(REAL.presence).length + '명';
+      cls = 'is-on';
+      tip = 'Supabase office_presence·office_messages 연결됨 · 마지막 동기화 ' + (REAL.syncedAt ? hhmm(REAL.syncedAt) : '-');
+    } else if (REAL.cfg && REAL.loading) {
+      label = '실데이터 연결 중…'; cls = 'is-load'; tip = 'Supabase에서 불러오는 중';
+    } else if (REAL.cfg && REAL.error) {
+      label = '실데이터 오류'; cls = 'is-err'; tip = '실데이터 연결 오류: ' + REAL.error;
+    } else {
+      label = '실데이터 미연결'; cls = 'is-off'; tip = '실데이터 연결 — Supabase URL·anon key로 office_presence·office_messages 불러오기';
+    }
+    if (els.realBtnTxt) els.realBtnTxt.textContent = label; else els.realBtn.textContent = '🔌 ' + label;
+    els.realBtn.className = 'btn-real ' + cls;
+    els.realBtn.title = tip;
+  }
+
+  let realPollTimer = null;
+  function startRealPolling() {
+    if (realPollTimer) return;
+    realPollTimer = setInterval(() => { if (REAL.cfg && !document.hidden) fetchRealData(true); }, 15000);
+  }
+
+  function renderRealModalStatus() {
+    if (!els.realStatus) return;
+    let html = '';
+    if (!REAL.cfg) html = '<span class="rs-off">미연결 — 아래에 Supabase URL과 anon public key를 입력하면 실제 office_presence·office_messages를 불러옵니다. 입력값은 이 기기 localStorage에만 저장됩니다.</span>';
+    else if (REAL.loading) html = '<span class="rs-load">불러오는 중…</span>';
+    else if (REAL.connected) html = '<span class="rs-on">연결됨 · 7인 중 ' + Object.keys(REAL.presence).length + '명 presence · 메시지 ' + REAL.messages.length + '건 · ' + (REAL.syncedAt ? hhmm(REAL.syncedAt) + ' 동기화' : '') + '</span>';
+    else html = '<span class="rs-err">연결 실패 — ' + esc(REAL.error || '응답 없음') + '</span>';
+    els.realStatus.innerHTML = html;
+  }
+
+  function openRealModal() {
+    if (!els.realModal) return;
+    if (document.body.classList.contains('chat-open')) closeChat();
+    if (document.body.classList.contains('panel-open')) closePanel();
+    closeDriveModal();
+    markUserAction();
+    if (els.realUrl) els.realUrl.value = REAL.cfg ? REAL.cfg.url : '';
+    if (els.realKey) els.realKey.value = REAL.cfg ? REAL.cfg.key : '';
+    renderRealModalStatus();
+    els.realModal.classList.add('open');
+  }
+  function closeRealModal() { if (els.realModal) els.realModal.classList.remove('open'); }
 
   function seedRuntime(initial) {
     const t0 = now();
@@ -718,7 +700,8 @@
   /* ============ 6. 저장 / 불러오기 / 실시간 동기화 ============ */
   function serializeState() {
     return {
-      v: 2,
+      v: STATE_V,
+      realDataOnly: true,
       agents: AGENTS.map((a) => ({ id: a.id, focusTaskId: a.focusTaskId || null })),
       tasks: S.tasks, artifacts: S.artifacts, events: S.events,
       selectedId: S.selectedId, tab: S.tab, tick: S.tick,
@@ -738,21 +721,32 @@
       try { syncCh.postMessage({ type: 'state', from: 'office', at: now(), state: data }); } catch (e) { /* ignore */ }
     }
   }
+  // 옛 데모 캐시·데모 ID 는 불러오지 않는다 (새로고침만 해도 가짜 목록 0건)
+  function sanitizeState(d) {
+    if (!d) return null;
+    return Object.assign({}, d, {
+      tasks: (Array.isArray(d.tasks) ? d.tasks : []).filter((t) => !isLegacyDemoTask(t)),
+      artifacts: (Array.isArray(d.artifacts) ? d.artifacts : []).filter((a) => !isLegacyDemoArtifact(a)),
+      events: (Array.isArray(d.events) ? d.events : []).filter((e) => !(e && /자율 연출\(시뮬레이션\)|자율 — |자율 배정/.test(String(e.text || ''))))
+    });
+  }
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const d = JSON.parse(raw);
-      if (!d || d.v !== 2 || !Array.isArray(d.tasks) || !Array.isArray(d.artifacts) || !d.tasks.length) return null;
-      if (Array.isArray(d.agents)) d.agents.forEach((x) => { const a = getAgent(x.id); if (a) a.focusTaskId = x.focusTaskId || null; });
-      return d;
+      if (!d || d.v !== STATE_V || !Array.isArray(d.tasks) || !Array.isArray(d.artifacts)) return null;
+      const clean = sanitizeState(d);
+      if (Array.isArray(clean.agents)) clean.agents.forEach((x) => { const a = getAgent(x.id); if (a) a.focusTaskId = x.focusTaskId || null; });
+      return clean;
     } catch (e) { return null; }
   }
 
   // 워크보드(workboard.html)나 다른 탭에서 온 상태를 적용
   function applyRemoteState(d) {
-    if (!d || d.v !== 2 || !Array.isArray(d.tasks)) return;
+    if (!d || d.v !== STATE_V || !Array.isArray(d.tasks)) return;
     if (remoteApplying) return;
+    d = sanitizeState(d);
     remoteApplying = true;
     try {
       const prevFocus = {};
@@ -803,8 +797,14 @@
     };
   }
   window.addEventListener('storage', (e) => {
+    if (e.key === CONFIG_KEY) {
+      REAL.cfg = loadRealCfg(); REAL.connected = false; REAL.presence = {}; REAL.messages = [];
+      updateRealBadge(); renderRealModalStatus();
+      if (REAL.cfg) { fetchRealData(); startRealPolling(); } else render(true);
+      return;
+    }
     if (e.key !== STORAGE_KEY || !e.newValue) return;
-    try { const d = JSON.parse(e.newValue); if (d && d.v === 2) applyRemoteState(d); } catch (err) { /* ignore */ }
+    try { const d = JSON.parse(e.newValue); if (d && d.v === STATE_V) applyRemoteState(d); } catch (err) { /* ignore */ }
   });
 
   /* ============ 7. 업무 상태 로직 ============ */
@@ -850,6 +850,9 @@
     const bs = baseStatus(a);
     if (bs === 'working' || bs === 'review') return bs;
     if (R.doneUntil > now()) return 'done';
+    // 실데이터 연결 시 office_presence의 실제 상태를 반영 (idle 이면 아래 시각 생활 모션 그대로)
+    const pr = presenceOf(a.id);
+    if (pr && pr.status && pr.status !== 'idle' && PR_ST[pr.status]) return PR_ST[pr.status];
     if (R.idleMode === 'rest' || R.idleMode === 'visit') return 'resting';
     if (R.idleMode === 'sleep') return 'sleeping';
     return 'idle';
@@ -956,18 +959,10 @@
   function onArrive(id) {
     const R = RT[id], a = getAgent(id);
     const st = agentStatus(a);
-    // 1) 완료 보고 도착
+    // 1) 완료 보고 도착 — 자동 승인 없음 (실데이터 모드: 승인은 사용자가 직접)
     if (R.reporting) {
       const t = getTask(R.reporting);
-      flashBubble(id, '보고드립니다! ' + (t ? truncate(t.title, 12) : ''), 3200);
-      flashBubble('pickle', '수고했어요! 승인!', 3200);
-      const tid = R.reporting;
-      setTimeout(() => {
-        const tt = getTask(tid);
-        if (tt && tt.status === 'review' && tt.autoReview !== false) {
-          approveTask(tt, true); syncAll(); save(); render(true);
-        }
-      }, REPORT_MS);
+      flashBubble(id, '완료 보고 — ' + (t ? truncate(t.title, 12) : ''), 3200);
       return;
     }
     // 2) 연출 시퀀스
@@ -1039,9 +1034,8 @@
         R.carry = null;
         flashBubble(id, '드라이브에서 자료 참고 중 📁', 3400);
       } else if (E.kind === 'archive') {
-        R.carry = 'doc';
-        flashBubble(id, '결과물 Drive에 정리 완료! 📁', 3400);
-        pushEvent('system', id, (R.errand && R.errand.task) || null, '자율 연출(시뮬레이션) — ' + a.name + ' 결과물을 Google Drive 자료실에 정리 완료');
+        R.carry = null;
+        flashBubble(id, '복귀!', 2000);
       } else if (E.kind === 'check') {
         const to = getAgent(E.to);
         flashBubble(id, (to ? to.name + '님, ' : '') + '이 자료 좀 확인해 주세요!', 3200);
@@ -1399,126 +1393,9 @@
     return false;
   }
 
-  // 자율 이벤트 (25~40초 간격) — GPT 무료 한도 연출 · 자료 확인 · 복사기 · 실장 순회 · 스탠드업
-  function runAutoEvent(force) {
-    if (!S.auto) return 'auto-off';
-    if (!force && autoBlocked()) return 'blocked';
-    const atDesk = (a) => {
-      const R = RT[a.id];
-      return baseStatus(a) === 'working' && !R.errand && !R.override && !R.seqId && !R.handoffTo && !R.reporting && R.atDest && R.destKey === a.home && !isOffDuty(a.id);
-    };
-    const workers = AGENTS.filter((a) => a.id !== 'pickle' && atDesk(a));
-    const anyAtDesk = AGENTS.filter(atDesk);
-    const idleAgs = AGENTS.filter((a) => {
-      const R = RT[a.id]; const bs = baseStatus(a);
-      return a.id !== 'pickle' && (bs === 'none' || bs === 'queued') && !R.override && !R.seqId && !R.handoffTo && !R.reporting && !isOffDuty(a.id);
-    });
-    const cands = [];
-    if (isOffDuty('gpt') && S.autoGptOff) cands.push({ k: 'gptRestore', w: 3 });
-    else if (!isOffDuty('gpt') && !S.autoGptOff && RT.gpt.atDest && !RT.gpt.override && !RT.gpt.seqId && !RT.gpt.handoffTo && !RT.gpt.reporting && !RT.gpt.errand) cands.push({ k: 'gptQuota', w: 1.5 });
-    if (workers.length >= 2) cands.push({ k: 'check', w: 2.4 });
-    if (workers.length >= 1 && !spotOccupied('drive', null)) cands.push({ k: 'drive', w: 2.2 });
-    if (workers.length >= 1 && !spotOccupied('copier', null)) cands.push({ k: 'copier', w: 1.4 });
-    if (workers.length >= 1 && atDesk(AGENTS[0])) cands.push({ k: 'rounds', w: 2.2 });
-    if (idleAgs.length >= 2 && anyAtDesk.length >= 1) cands.push({ k: 'standup', w: 1.1 });
-    if (!cands.length) return 'idle';
-    let total = 0; cands.forEach((c) => { total += c.w; });
-    let r = Math.random() * total, pick = cands[cands.length - 1];
-    for (const c of cands) { r -= c.w; if (r <= 0) { pick = c; break; } }
-    return execAutoEvent(pick.k, workers, idleAgs, now());
-  }
-  function execAutoEvent(kind, workers, idleAgs, tnow) {
-    if (kind === 'gptRestore') {
-      S.autoGptOff = false; autoGptRestoreAt = 0;
-      if (isOffDuty('gpt')) setOffDuty('gpt', false, { auto: true });
-      return 'gptRestore';
-    }
-    if (kind === 'gptQuota') {
-      S.autoGptOff = true; autoGptRestoreAt = tnow + AUTO_QUOTA_SHOW_MS;
-      setOffDuty('gpt', true, { auto: true });
-      return 'gptQuota';
-    }
-    if (kind === 'check') {
-      const A = randPick(workers);
-      const targets = workers.filter((x) => x.id !== A.id).concat(AGENTS.filter((x) => x.id !== A.id && x.id !== 'pickle' && RT[x.id].atDest && !RT[x.id].override && !RT[x.id].seqId && !RT[x.id].handoffTo && !RT[x.id].reporting && !isOffDuty(x.id)));
-      if (!targets.length) return 'idle';
-      const B = randPick(targets);
-      RT[A.id].errand = { kind: 'check', to: B.id, phase: 'go', until: 0 };
-      flashBubble(A.id, B.name + '님께 자료 확인하러 갈게요!', 2600);
-      pushEvent('system', A.id, null, '자율 — ' + A.name + '이(가) ' + B.name + '에게 자료 확인 걸어감');
-      return 'check';
-    }
-    if (kind === 'drive') {
-      const avail = workers.filter((w) => !spotOccupied('drive', w.id));
-      if (!avail.length) return 'idle';
-      const A = randPick(avail);
-      RT[A.id].errand = { kind: 'drive', phase: 'go', until: 0 };
-      flashBubble(A.id, '드라이브 자료실에서 자료 참고하러 갑니다! 📁', 2800);
-      pushEvent('system', A.id, null, '자율 — ' + A.name + ' Google Drive 자료실에서 자료 참고');
-      return 'drive';
-    }
-    if (kind === 'copier') {
-      const avail = workers.filter((w) => !spotOccupied('copier', w.id));
-      if (!avail.length) return 'idle';
-      const A = randPick(avail);
-      RT[A.id].errand = { kind: 'copier', phase: 'go', until: 0 };
-      flashBubble(A.id, '출력물 가지러 잠깐! 📄', 2600);
-      pushEvent('system', A.id, null, '자율 — ' + A.name + ' 복사기 출력 확인');
-      return 'copier';
-    }
-    if (kind === 'rounds') {
-      const W = randPick(workers);
-      const Rp = RT.pickle;
-      if (Rp.errand || Rp.override || Rp.seqId || Rp.handoffTo || Rp.reporting) return 'idle';
-      Rp.errand = { kind: 'rounds', to: W.id, phase: 'go', until: 0 };
-      flashBubble('pickle', '직원 책상 순회 점검 갑니다!', 2600);
-      pushEvent('system', 'pickle', null, '자율 — 피클 실장 책상 순회 점검 · ' + W.name);
-      return 'rounds';
-    }
-    if (kind === 'standup') {
-      const picks = idleAgs.slice().sort(() => Math.random() - 0.5).slice(0, 2);
-      if (picks.length < 2) return 'idle';
-      S.meeting.presenter = picks[0].id; S.meeting.since = tnow; S.meeting.topic = '스탠드업 · 진도 공유';
-      picks.forEach((a, i) => {
-        const R = RT[a.id];
-        R.override = 'meeting'; R.overrideUntil = tnow + 12000; R.restSpot = null; R.idleMode = null; R.visitTo = null; R.until = 0; R.handoffTo = null; R.reporting = null; R.carry = null;
-        flashBubble(a.id, i === 0 ? '잠깐 스탠드업 할게요!' : '네, 회의실로 갈게요!', 2800);
-      });
-      assignSeats(); renderSlide();
-      pushEvent('comment', picks[0].id, null, '자율 — 짧은 스탠드업 소집 · ' + picks.map((x) => x.name).join(' · '));
-      return 'standup';
-    }
-    return 'idle';
-  }
-
-  // 자율 업무 순환 — 완료 후 후행 업무가 없으면 실장이 새 소일거리 배정
-  function pruneAutoTasks() {
-    if (S.tasks.length <= 46) return;
-    const doneAuto = S.tasks.filter((t) => t.status === 'done' && t.source === 'auto').sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
-    while (S.tasks.length > 46 && doneAuto.length) {
-      const t = doneAuto.shift();
-      const i = S.tasks.indexOf(t);
-      if (i >= 0) S.tasks.splice(i, 1);
-    }
-  }
-  function autoAssignChore(agentId) {
-    const a = getAgent(agentId);
-    if (!a || agentId === 'pickle' || isOffDuty(agentId)) return false;
-    const R = RT[agentId];
-    if (R.override || R.seqId || R.handoffTo || R.reporting || R.errand) return false;
-    if (S.tasks.some((t) => t.assignee === agentId && (t.status === 'working' || t.status === 'review' || t.status === 'queued'))) return false;
-    const activeN = S.tasks.filter((t) => t.status === 'working' || t.status === 'review').length;
-    if (activeN >= 4) return false;
-    const pool = AUTO_CHORES[agentId] || [];
-    if (!pool.length) return false;
-    const open = pool.filter((tx) => !S.tasks.some((t) => t.title === tx && t.status !== 'done'));
-    let title;
-    if (open.length) title = randPick(open);
-    else { R.choreIdx = (R.choreIdx || 0) + 1; title = pool[R.choreIdx % pool.length]; }
-    pruneAutoTasks();
-    commandAssign(title, agentId, { auto: true, assignMode: 'visit' });
-    return true;
-  }
+  // 실데이터 모드 — 자율 엔진은 '시각 생활 모션'(산책·커피·소파·졸음·복사기·동료 인사)만 담당한다.
+  // 가짜 업무 생성(source:'auto') · 가짜 진행률 · 가짜 이벤트(드라이브 정리 완료·한도 소진·스탠드업)는 전면 폐지.
+  function runAutoEvent() { return 'disabled'; }
 
   function renderAutoBtn() {
     if (!els.autoBtn) return;
@@ -1541,95 +1418,49 @@
       S.autoGptOff = false; autoGptRestoreAt = 0;
       if (isOffDuty('gpt')) setOffDuty('gpt', false, { auto: true });
     }
-    if (want) autoNextEventAt = tnow + AUTO_EVENT_MIN_MS + Math.floor(Math.random() * (AUTO_EVENT_MAX_MS - AUTO_EVENT_MIN_MS));
+    if (want) autoNextEventAt = 0;
     renderAutoBtn();
-    if (!silent) toast(want ? '🤖 자율 모드 ON — 아무것도 누르지 않아도 사무실이 스스로 움직입니다' : '⏸ 자율 모드 OFF — 수동 조작만 반영합니다');
+    if (!silent) toast(want ? '🤖 자율 ON — 시각 생활 모션(산책·커피·휴식·동료 인사)만 움직입니다 · 가짜 업무 없음' : '⏸ 자율 OFF — 생활 모션도 멈춥니다 (수동 조작만 반영)');
     syncAll(); save(); render(true);
   }
 
   function tick() {
     const tnow = now();
-    const dt = clamp((tnow - lastTickWall) / 1000, 0, 5);
     lastTickWall = tnow;
     S.tick = (S.tick || 0) + 1;
     let structural = false;
 
-    // 1) 진행률 시뮬레이션 + 실시간 진도 등록
-    for (const t of S.tasks) {
-      if (isOffDuty(t.assignee)) continue; // 담당 퇴근(한도 소진) → 업무 동결 · 대체 배정 대기
-      if (t.status === 'working') {
-        const ag = getAgent(t.assignee);
-        const rate = (ag ? ag.rate : 0.4) * (0.8 + 0.4 * pseudo(t.id + ':' + S.tick));
-        t.progress = Math.min(100, t.progress + rate * dt);
-        if (t.progress >= 100) {
-          t.progress = 100;
-          if (t.needsReview !== false) {
-            t.status = 'review';
-            t.reviewSince = tnow;
-            t.last_report_at = tnow;
-            if (!t.progress_reports) t.progress_reports = [];
-            t.progress_reports.push({ at: tnow, pct: 100, note: '완료 — 보고·검수 요청' });
-            addLog(t, t.assignee, '100% 완료 — 워크보드 등록 · 보고·검수 요청');
-            pushEvent('review', t.assignee, t.id, '“' + truncate(t.title, 30) + '” 100% 완료 — 보고·검수 요청');
-            startReporting(t);
-          } else {
-            approveTask(t, true);
-          }
-          structural = true;
-        } else {
-          if (!t.milestones) t.milestones = [];
-          [25, 50, 75].forEach((m) => {
-            if (t.progress >= m && !t.milestones.includes(m)) {
-              t.milestones.push(m);
-              t.last_report_at = tnow;
-              if (!t.progress_reports) t.progress_reports = [];
-              t.progress_reports.push({ at: tnow, pct: m, note: '체크포인트 진도 등록' });
-              addLog(t, t.assignee, '진도 보고 ' + m + '% — 워크보드 실시간 등록');
-              pushEvent('progress', t.assignee, t.id, '진도 등록 ' + m + '% · ' + truncate(t.title, 24));
-              structural = true;
-            }
-          });
-          if (t.require_progress_report !== false && tnow - (t.last_report_at || 0) > REPORT_EVERY_MS) {
-            t.last_report_at = tnow;
-            const pc = Math.round(t.progress);
-            if (!t.progress_reports) t.progress_reports = [];
-            t.progress_reports.push({ at: tnow, pct: pc, note: '정기 진도 보고' });
-            addLog(t, t.assignee, '진도 보고 ' + pc + '% — 워크보드 실시간 등록');
-            pushEvent('progress', t.assignee, t.id, '진도 등록 ' + pc + '% · ' + truncate(t.title, 24));
-            structural = true;
-          }
-        }
-      } else if (t.status === 'review' && t.autoReview !== false) {
-        if (tnow - (t.reviewSince || tnow) > REVIEW_MS) { approveTask(t, true); structural = true; }
-      }
-    }
+    // 실데이터 모드: 업무의 상태·진행률(%)은 여기서 자동으로 올리지 않는다.
+    // (사용자가 등록·변경한 값, 또는 실데이터 연결로 들어온 값만 표시)
 
-    // 2) 오버라이드 만료 · 유휴 자율 생활(산책·대화·휴식·졸음) · 작업 중 마이크로 연출
+    // 1) 오버라이드 만료 · 유휴 자율 생활 모션(산책·커피·소파·졸음·복사기·동료 인사) · 작업 중 마이크로 연출
     AGENTS.forEach((a) => {
       const R = RT[a.id];
       if (R.override && R.overrideUntil && tnow > R.overrideUntil) { clearOverride(a.id); structural = true; }
       const bs = baseStatus(a);
       const busy = bs === 'working' || bs === 'review';
+      const pr = presenceOf(a.id);
+      const prSt = pr && pr.status !== 'idle' ? pr.status : null;
+      const presBusy = prSt === 'working' || prSt === 'review' || prSt === 'meeting';
+      const presHold = presBusy || prSt === 'resting' || prSt === 'sleeping' || prSt === 'off_duty';
       if (!R.override && !R.handoffTo && !R.seqId && !R.reporting && !isOffDuty(a.id)) {
         if (S.auto && errandTick(a, R, tnow)) structural = true;
-        if (busy) {
+        if (busy || presBusy) {
           if (R.idleMode) { R.idleMode = null; R.restSpot = null; R.visitTo = null; R.until = 0; }
-          if (S.auto) {
-            // v3: 작업 중 — 심부름(복사기·자료실·자료확인·순회) 진행 + 미세 타이핑 흔들림 + 상태 말풍선 로테이션
+          if (busy && S.auto) {
+            // 실제 업무가 있는 직원만: 짧은 자료실·복사기 모션 + 미세 타이핑 흔들림 + 상태 말풍선 로테이션
             activeMicroTick(a, R, tnow);
             if (maybeStartErrand(a, R, tnow)) structural = true;
           }
+        } else if (presHold) {
+          // 실데이터(office_presence)가 휴식·졸음·퇴근 상태 → 자리에서 그 상태 유지 (가짜 업무 없음)
+          if (R.idleMode) { R.idleMode = null; R.restSpot = null; R.visitTo = null; R.until = 0; }
         } else if (R.errand) {
-          // 완료 후 산출물 Drive 정리 등 심부름 진행 중 — 끝나고 복귀하면 산책·새 업무 재개
+          // 심부름 진행 중 — 끝나고 복귀하면 산책 재개
         } else if (R.doneUntil <= tnow) {
           if (S.auto) {
-            // v3 자율 산책 — 3~7초 간격으로 커피·소파·복사기·체스·드라이브 자료실·동료 대화·책상 졸음 순환
+            // 시각 생활 모션 — 3~7초 간격으로 커피·소파·복사기·체스·드라이브 자료실·동료 대화·책상 졸음 순환
             if (idleRoamTick(a, R, tnow)) structural = true;
-            // 완료 후 한가하면 실장이 새 소일거리 자동 배정
-            if (R.autoAssignAt && tnow >= R.autoAssignAt) {
-              if (!autoBlocked()) { R.autoAssignAt = 0; if (autoAssignChore(a.id)) structural = true; }
-              else R.autoAssignAt = tnow + 4000;
-            }
           } else if (!R.idleMode) {
             R.idleMode = 'sleep'; R.restSpot = null; R.until = tnow + 9000 + Math.floor(Math.random() * 4000);
           } else if (tnow >= R.until) {
@@ -1646,24 +1477,7 @@
       }
     });
 
-    // 2b) v3 자율 이벤트 스케줄러 (25~40초 간격 · 사용자 입력/수동 조작 중에는 양보)
-    if (S.autoGptOff && autoGptRestoreAt && tnow >= autoGptRestoreAt) {
-      S.autoGptOff = false; autoGptRestoreAt = 0;
-      if (isOffDuty('gpt')) { setOffDuty('gpt', false, { auto: true }); structural = true; }
-    }
-    if (S.auto) {
-      if (!autoNextEventAt) autoNextEventAt = tnow + AUTO_EVENT_MIN_MS;
-      if (tnow >= autoNextEventAt) {
-        const res = runAutoEvent();
-        if (res === 'blocked') autoNextEventAt = tnow + 5000;
-        else {
-          autoNextEventAt = tnow + AUTO_EVENT_MIN_MS + Math.floor(Math.random() * (AUTO_EVENT_MAX_MS - AUTO_EVENT_MIN_MS));
-          if (res !== 'idle' && res !== 'auto-off') structural = true;
-        }
-      }
-    }
-
-    // 3) 회의 자동 종료
+    // 2) 회의 자동 종료
     if (S.meeting.presenter && tnow - S.meeting.since > MEETING_MS) { endMeeting(true); structural = true; }
 
     syncAll();
@@ -1857,7 +1671,7 @@
         assignee: agentId, status: 'queued', progress: 0,
         parentId, needsReview: true, autoReview: true,
         createdAt: tnow + i, startedAt: null, reviewSince: null, doneAt: null,
-        milestones: [], logs: [], artifactIds: [], source: opts.auto ? 'auto' : (forcedAgentId ? 'user' : 'secretary'), artifactTitle: null, caption: null,
+        milestones: [], logs: [], artifactIds: [], source: 'user', artifactTitle: null, caption: null,
         require_progress_report: true, dispatch_status: 'bridge_pending', dispatch_packet: null, last_report_at: tnow, progress_reports: [],
         fallback: null, fallback_offer: null
       };
@@ -1885,7 +1699,7 @@
       }
     });
 
-    pushEvent('assign', 'pickle', headId, (opts.auto ? '🤖 자율 배정 — ' : '새 업무 배정 — ') + '“' + truncate(text, 44) + '” → ' + chainLabel + ' · 워크보드 등록(진도 보고 필수)');
+    pushEvent('assign', 'pickle', headId, '새 업무 등록 — “' + truncate(text, 44) + '” → ' + chainLabel + ' · 워크보드 등록(진도 보고 필수)');
     if (chain.length > 1) pushEvent('handoff', 'pickle', created[1].id, '협업 체인 예약 — ' + chainLabel + ' (' + chain.length + '단계)');
     fallbacks.forEach((f) => {
       pushEvent('reassign', 'pickle', headId, '⚠ 원 담당 ' + getAgent(f.from).name + ' 대신 ' + getAgent(f.to).name + ' 투입 (' + f.reason + ')');
@@ -2062,26 +1876,28 @@
     syncAgent(from);
   }
 
+  // 실데이터 모드 — 사용자가 입력한 실제 산출물 정보(제목·URL·요약)가 있을 때만 산출물 카드를 만든다.
+  // (역할별 가짜 파일명·가짜 요약을 지어내지 않는다)
   function createArtifact(t) {
-    const ag = getAgent(t.assignee);
-    const r = ROLE_ARTIFACT[ag.id] || ROLE_ARTIFACT.gpt;
-    const base = truncate(t.title.replace(/^["“']|["”']$/g, ''), 26).trim();
-    let suffix = r.suffix;
-    if (base.endsWith(suffix)) suffix = '';
-    else if (suffix.indexOf('조사') === 0 && base.endsWith('조사')) suffix = '결과';
-    else if (suffix.indexOf('분석표') === 0 && base.endsWith('분석')) suffix = '표';
-    else if (suffix.indexOf('반영') === 0 && base.endsWith('반영')) suffix = '빌드';
-    else if (suffix.indexOf('문서') === 0 && base.indexOf('문서') >= 0) suffix = '초안';
-    const name = base + (suffix ? ' ' + suffix : '');
-    const title = t.artifactTitle || (name + (r.ext ? '.' + r.ext : ''));
-    const art = { id: uid('art'), taskId: t.id, agentId: ag.id, type: r.type, title, summary: t.artifactSummary || r.summary, createdAt: now() };
-    if (ag.id === 'muse') art.caption = t.caption || base + '\n에스원 북서울지사';
-    if (ag.id === 'bird') art.url = 'VD Remote 세션 기록 (데모)';
-    return art;
+    const hasReal = !!(t && (t.artifactTitle || t.artifactUrl || t.artifactSummary));
+    if (!hasReal) return null;
+    const ag = getAgent(t.assignee) || AGENTS[0];
+    const url = t.artifactUrl || null;
+    const title = t.artifactTitle || (truncate(t.title, 30) + (url ? ' 결과물' : ''));
+    let type = t.artifactType || 'doc';
+    if (!t.artifactType && url) {
+      if (/\.(png|jpe?g|gif|webp)$/i.test(url)) type = 'image';
+      else if (/\.(xlsx?|csv)$/i.test(url)) type = 'data';
+      else if (/\.(mp3|wav|m4a)$/i.test(url)) type = 'audio';
+      else if (/^https?:/i.test(url)) type = 'link';
+    }
+    return { id: uid('art'), taskId: t.id, agentId: ag.id, type, title, summary: t.artifactSummary || t.desc || '', url, createdAt: now(), source: 'real' };
   }
 
+  // 검수 승인 — 사용자가 직접 누를 때만 (자동 승인·자동 산출물 생성 없음)
   function approveTask(t, auto) {
     if (!t || t.status !== 'review') return;
+    if (auto) return;
     t.status = 'done';
     t.progress = 100;
     t.doneAt = now();
@@ -2091,54 +1907,37 @@
     const ag = getAgent(t.assignee);
     const R = RT[t.assignee];
     if (R.reporting === t.id) { R.reporting = null; R.carry = null; }
-    addLog(t, 'pickle', auto ? '비서실장 자동 검수 승인 — 완료' : '검수 승인 — 완료');
+    addLog(t, 'pickle', '검수 승인 — 완료');
     const art = createArtifact(t);
-    t.artifactIds = t.artifactIds || [];
-    t.artifactIds.unshift(art.id);
-    S.artifacts.unshift(art);
-    if (S.artifacts.length > MAX_ARTIFACTS) S.artifacts.length = MAX_ARTIFACTS;
-    pushEvent('done', t.assignee, t.id, '“' + truncate(t.title, 30) + '” 완료 · 산출물 “' + truncate(art.title, 30) + '” 공유');
-    if (ag.focusTaskId === t.id) ag.focusTaskId = null;
-
-    // 후행 업무(협업 체인) 자동 착수 + 선행 직원이 서류 들고 전달하러 걷기
-    const children = S.tasks.filter((c) => c.parentId === t.id && (c.status === 'queued' || c.status === 'working')).sort((a, b) => a.createdAt - b.createdAt);
-    children.forEach((c) => {
-      if (c.status === 'queued') startTask(c);
-      startHandoff(t.assignee, c.assignee);
-    });
-    const stillBusy = (() => { const nt = activeTask(ag); return nt && (nt.status === 'working' || nt.status === 'review'); })();
-    if (!stillBusy) {
-      R.doneUntil = now() + 6500;
-      if (!children.length) flashBubble(t.assignee, '완료! 결과물 공유했어요', 4200);
-      // v3 자율 업무 순환 — 후행 업무가 없으면 일정 텀 뒤 실장이 새 소일거리 배정
-      if (S.auto && !children.length && t.assignee !== 'pickle') {
-        R.autoAssignAt = now() + 9000 + Math.floor(Math.random() * 5000);
-        // 산출물을 Google Drive 자료실에 정리하러 잠깐 들렀다 복귀 (시뮬레이션 연출) — 자료실 코너가 이미 붐비면 건너뜀
-        if (!spotOccupied('drive', t.assignee)) {
-          R.errand = { kind: 'archive', phase: 'go', until: 0, task: t.id };
-          flashBubble(t.assignee, '결과물 Drive 자료실에 정리하러 갑니다! 📁', 3200);
-          pushEvent('system', t.assignee, t.id, '자율 연출(시뮬레이션) — “' + truncate(t.title, 24) + '” 산출물 Google Drive 자료실 정리');
-        }
-      }
+    if (art) {
+      t.artifactIds = t.artifactIds || [];
+      t.artifactIds.unshift(art.id);
+      S.artifacts.unshift(art);
+      if (S.artifacts.length > MAX_ARTIFACTS) S.artifacts.length = MAX_ARTIFACTS;
+      pushEvent('done', t.assignee, t.id, '“' + truncate(t.title, 30) + '” 완료 · 산출물 “' + truncate(art.title, 30) + '” 공유');
+    } else {
+      pushEvent('done', t.assignee, t.id, '“' + truncate(t.title, 30) + '” 완료 · 등록된 산출물 없음');
     }
-    if (!auto) markUserAction();
-    toast((auto ? '✅ 자동 검수 승인 · ' : '✅ 검수 승인 · ') + ag.name + ' “' + truncate(t.title, 22) + '” 완료');
+    if (ag.focusTaskId === t.id) ag.focusTaskId = null;
+    const stillBusy = (() => { const nt = activeTask(ag); return nt && (nt.status === 'working' || nt.status === 'review'); })();
+    if (!stillBusy) { R.doneUntil = now() + 3500; flashBubble(t.assignee, '완료! 수고했어요', 3200); }
+    markUserAction();
+    toast('✅ 검수 승인 · ' + ag.name + ' “' + truncate(t.title, 22) + '” 완료');
   }
 
   function rejectTask(t) {
     if (!t || t.status !== 'review') return;
     markUserAction();
     t.status = 'working';
-    t.progress = 60;
+    if (t.progress >= 100) t.progress = 0;   // 반려 = 재작업 (가짜 진행률을 지어 올리지 않음)
     t.reviewSince = null;
-    t.milestones = [50];
     t.last_report_at = now();
     const R = RT[t.assignee];
     if (R.reporting === t.id) { R.reporting = null; R.carry = null; }
     addLog(t, 'pickle', '검수 반려 — 보완 재작업 지시');
     pushEvent('reject', 'pickle', t.id, '“' + truncate(t.title, 28) + '” 반려 — ' + getAgent(t.assignee).name + ' 보완 재작업');
     flashBubble(t.assignee, '반려됐어요! 보완해서 다시 올릴게요', 4500);
-    toast('↺ 반려 — ' + getAgent(t.assignee).name + ' 60%부터 보완 재작업');
+    toast('↺ 반려 — ' + getAgent(t.assignee).name + ' 보완 재작업');
     syncAll();
     save();
     render(true);
@@ -2329,30 +2128,17 @@
     wakeFx(id);
   }
 
-  /* ---------- 시연용 빠른 버튼 ---------- */
-  function runDemo(kind) {
-    if (kind === 'visit') {
-      S.assignMode = 'visit';
-      commandAssign('현수막용 배경 그림 생성', 'gpt', { assignMode: 'visit' });
-    } else if (kind === 'summon') {
-      S.assignMode = 'summon';
-      commandAssign('일일 영업일보 통계 집계', 'muse', { assignMode: 'summon' });
-    } else if (kind === 'kickoff') {
-      S.assignMode = 'auto';
-      commandAssign('일일 영업일보 통계 분석해서 문서·이미지까지', null, { assignMode: 'auto' });
-    } else if (kind === 'briefing') {
-      S.assignMode = 'auto';
-      commandAssign('모닝 브리핑 — 영업현황·당일 TA 정리 보고, 날씨·주요 키워드 뉴스 조사, 중요 메일 요약 → 지사장님 종합 보고', null, { assignMode: 'auto', chain: ['muse', 'gemini', 'pickle'] });
-    }
-    if (els.cmdMode) els.cmdMode.value = S.assignMode;
-    save();
-    renderPanel(true);
-  }
+  // 시연용 빠른 버튼(runDemo)은 실데이터 전환에서 제거 — 가짜 업무를 만들어 내지 않는다.
 
   /* ============ 12. 렌더링 ============ */
   function bubbleText(a, st, t) {
     const f = flash[a.id];
     if (f && f.until > Date.now()) return f.text;
+    const pr = presenceOf(a.id);
+    if (st === 'working' && !t) {
+      if (pr && pr.status === 'working' && pr.current_note) return truncate(pr.current_note, 26);
+      return pr ? '실데이터 · ' + PR_LABEL[pr.status || 'working'] : '실데이터 연결 대기 중';
+    }
     if (st === 'working') return a.lines[(Math.floor(S.tick / 4) + a.idx) % a.lines.length];
     if (st === 'review') return '검수 확인 부탁드려요!';
     if (st === 'reporting') return '보고드립니다!';
@@ -2364,12 +2150,15 @@
     if (st === 'resting') return (RT[a.id].idleMode === 'visit' && RT[a.id].visitLine) ? RT[a.id].visitLine : (REST_LINE[RT[a.id].restSpot] || '잠깐 휴식 중');
     if (st === 'sleeping') {
       const q = S.tasks.find((x) => x.assignee === a.id && (x.status === 'queued' || x.status === 'working'));
-      return q && q.status === 'queued' ? '선행 결과 기다리며 꾸벅…' : '졸고 있어요…';
+      if (q && q.status === 'queued') return '선행 결과 기다리며 꾸벅…';
+      if (pr && pr.status === 'sleeping') return pr.current_note ? truncate(pr.current_note, 24) : '실데이터 · 졸고 있음';
+      return '졸고 있어요…';
     }
+    if (st === 'idle') return REAL.cfg ? '다음 업무 대기 중' : '연결 대기 · 다음 업무 대기 중';
     return '다음 업무 대기 중';
   }
   function tagText(a, st, t) {
-    if (st === 'working') return RT[a.id].errand ? (RT[a.id].errand.kind === 'drive' || RT[a.id].errand.kind === 'archive' ? '자료실' : '심부름') : (t ? Math.round(t.progress) + '%' : '');
+    if (st === 'working') return RT[a.id].errand ? (RT[a.id].errand.kind === 'drive' || RT[a.id].errand.kind === 'archive' ? '자료실' : '심부름') : (t ? Math.round(t.progress) + '%' : '작업');
     if (st === 'review') return '검수!';
     if (st === 'reporting') return '보고';
     if (st === 'offduty') return '퇴근';
@@ -2575,16 +2364,30 @@
   function wbTaskText(a, st, t) {
     const R = RT[a.id];
     const pre = (t && t.fallback ? '⚠ ' : '') + (a.id === 'gpt' ? '🪙 ' : '');
+    const pr = presenceOf(a.id);
+    const EMPTY = (REAL.cfg ? '연결됨 · ' : '연결 대기 · ') + '등록된 실제 업무 없음';
+    if (!t && !pr) {
+      if (st === 'assign') {
+        const sx = R.seqId ? SEQS[R.seqId] : null;
+        if (sx && sx.kind === 'visit_assign' && a.id === 'pickle') return '직접 지시하러 이동 → ' + getAgent(sx.worker).name;
+        if (sx && sx.kind === 'summon_assign' && a.id === sx.worker) return '실장실로 호출됨 · 지시 받는 중';
+        return '업무 지시 받는 중';
+      }
+      if (st === 'meeting') return S.meeting.presenter === a.id ? '📢 회의 소집 · 발표 중' : '회의 참석 중';
+      if (st === 'reporting') return '완료 보고 중 → 피클 실장실 앞';
+      if (st === 'handoff') return '결과물 전달 중 → ' + (R.handoffTo ? getAgent(R.handoffTo).name : '');
+      // 시각 생활 모션(산책·커피·소파·졸음·복사기·동료 인사)은 움직이되 업무 칸은 정직한 빈 상태
+      return EMPTY;
+    }
     if (st === 'working' || st === 'review') {
       const E = R.errand;
-      if (E && st === 'working') {
+      if (E && st === 'working' && t) {
         if (E.kind === 'copier') return E.phase === 'back' ? '복사기 출력물 챙겨 복귀 중' : '복사기 출력 확인 중…';
         if (E.kind === 'drive') return E.phase === 'back' ? 'Drive 자료실에서 참고 자료 챙겨 복귀 중' : 'Google Drive 자료실에서 자료 참고 중…';
-        if (E.kind === 'archive') return E.phase === 'back' ? 'Drive 자료실 정리 후 복귀 중' : '결과물 Google Drive 자료실에 정리 중…';
-        if (E.kind === 'check') return getAgent(E.to).name + '에게 자료 확인 걸어가는 중';
-        if (E.kind === 'rounds') return '직원 책상 순회 점검 → ' + getAgent(E.to).name;
       }
-      return t ? pre + t.title : '—';
+      if (t) return pre + t.title;
+      if (pr) return '실데이터 · ' + (pr.current_note || (PR_LABEL[pr.status] || STATUS_LABEL[st])) + (pr.last_seen_at ? ' (' + timeAgo(Date.parse(pr.last_seen_at) || now()) + ')' : '');
+      return EMPTY;
     }
     if (st === 'reporting') return pre + '완료 보고 중 → 피클 실장실 앞' + (t ? ' · ' + truncate(t.title, 18) : '');
     if (st === 'assign') {
@@ -2593,16 +2396,29 @@
       if (sx && sx.kind === 'summon_assign' && a.id === sx.worker) return '실장실로 호출됨 · 지시 받는 중';
       return '업무 지시 받는 중';
     }
-    if (st === 'done') return pre + (t ? t.title : '업무 완료') + ' · 결과물 공유!';
-    if (st === 'meeting') return (S.meeting.presenter === a.id ? '📢 업무 분장 발표 중' : '회의 참석 중') + (t ? ' · ' + truncate(t.title, 20) : '');
-    if (st === 'handoff') return '결과물 전달 중 → ' + (R.handoffTo ? getAgent(R.handoffTo).name : '');
-    if (st === 'offduty') return (a.id === 'gpt' ? '무료 한도 소진 · 퇴근' : '퇴근') + (t ? ' · 대체 배정 대기: ' + truncate(t.title, 14) : ' · 대체 AI 투입 가능');
-    if (st === 'resting') {
-      if (R.idleMode === 'visit' && R.visitTo) return (R.visitLine || '동료와 짧은 대화') + ' → ' + getAgent(R.visitTo).name;
-      return (REST_LINE[R.restSpot] || '휴식 중') + (t && t.status === 'queued' ? ' · 대기: ' + truncate(t.title, 16) : '');
+    if (st === 'done') return pre + (t ? t.title : '업무 완료') + ' · 완료';
+    if (st === 'meeting') {
+      if (pr) return '실데이터 · ' + (pr.current_note || '회의 중');
+      return (S.meeting.presenter === a.id ? '📢 업무 분장 발표 중' : '회의 참석 중') + (t ? ' · ' + truncate(t.title, 20) : '');
     }
-    if (st === 'sleeping') return '대기 중 · 졸고 있음' + (t ? ' · 대기: ' + truncate(t.title, 16) : '');
-    return '다음 업무 대기 중';
+    if (st === 'handoff') return '결과물 전달 중 → ' + (R.handoffTo ? getAgent(R.handoffTo).name : '');
+    if (st === 'offduty') {
+      if (pr) return '실데이터 · ' + (pr.current_note || '퇴근');
+      return (a.id === 'gpt' ? '무료 한도 소진 · 퇴근' : '퇴근') + (t ? ' · 대체 배정 대기: ' + truncate(t.title, 14) : ' · 대체 AI 투입 가능');
+    }
+    if (st === 'resting') {
+      if (pr && pr.status === 'resting') return '실데이터 · ' + (pr.current_note || '휴식 중');
+      if (t) return (REST_LINE[R.restSpot] || '휴식 중') + (t.status === 'queued' ? ' · 대기: ' + truncate(t.title, 16) : ' · ' + truncate(t.title, 16));
+      return EMPTY;
+    }
+    if (st === 'sleeping') {
+      if (pr && pr.status === 'sleeping') return '실데이터 · ' + (pr.current_note || '졸고 있음');
+      if (t) return '대기 중 · 졸고 있음 · 대기: ' + truncate(t.title, 16);
+      return EMPTY;
+    }
+    if (t) return (t.status === 'queued' ? '대기 · ' : '') + t.title;
+    if (pr) return '실데이터 · ' + (pr.current_note || PR_LABEL[pr.status] || '대기 중');
+    return EMPTY;
   }
   function updateWorkBoard() {
     AGENTS.forEach((a) => {
@@ -2612,7 +2428,10 @@
       const t = activeTask(a);
       w.root.className = 'wb-card' + (document.body.classList.contains('panel-open') && S.selectedId === a.id ? ' is-selected' : '');
       w.st.className = 'wb-st s-' + st;
-      if (w._st !== st) { w._st = st; w.st.textContent = STATUS_LABEL[st]; }
+      // 실제 업무·실데이터 presence 가 없을 때는 시각 생활 모션(졸음·휴식) 중이어도 업무 상태는 '대기 중'으로 표시
+      const stLabel = ((st === 'resting' || st === 'sleeping') && !t && !presenceOf(a.id)) ? '대기 중' : STATUS_LABEL[st];
+      const stKey = st + '|' + stLabel;
+      if (w._st !== stKey) { w._st = stKey; w.st.textContent = stLabel; }
       const tx = wbTaskText(a, st, t);
       if (w._tx !== tx) { w._tx = tx; w.task.textContent = tx; }
       const pct = st === 'working' && t ? Math.round(t.progress) : st === 'review' ? 100 : st === 'done' ? 100 : null;
@@ -2706,6 +2525,8 @@
       '</div>' +
     '</div>';
     html += '<p class="panel-desc">' + esc(a.desc) + '</p>';
+    const prNow = presenceOf(a.id);
+    if (prNow) html += '<div class="panel-meta">🟢 실데이터 상태 · ' + esc(PR_LABEL[prNow.status] || prNow.status || '대기') + (prNow.current_note ? ' — ' + esc(prNow.current_note) : '') + (prNow.last_seen_at ? ' <span class="hint">(' + timeAgo(Date.parse(prNow.last_seen_at) || now()) + ')</span>' : '') + '</div>';
 
     if (st === 'resting' || st === 'sleeping' || st === 'meeting' || st === 'offduty') {
       const label = st === 'meeting' ? '회의 중' : st === 'resting' ? '휴식 중' : st === 'offduty' ? '퇴근 · 한도소진' : '졸고 있음';
@@ -2732,8 +2553,6 @@
         '<div class="task-meta">' +
           '<span>⏱ 경과 <b data-elapsed="' + t.id + '">' + elapsedText(t) + '</b></span>' +
           '<span>📌 ' + (t.status === 'queued' ? (st === 'assign' ? '지시 중' : '선행 대기') : TASK_STATUS_LABEL[t.status]) + '</span>' +
-          (t.status === 'review' ? '<span>🤖 자동 검수까지 <b data-countdown="' + t.id + '">' + Math.max(0, Math.ceil((REVIEW_MS - (Date.now() - (t.reviewSince || Date.now()))) / 1000)) + '초</b></span>' : '') +
-          (t.status === 'working' ? '<span>🎯 예상 완료 <b>약 ' + Math.max(1, Math.ceil((100 - t.progress) / (a.rate || 0.4))) + '초</b> 후</span>' : '') +
         '</div>' +
         '<div class="dispatch-line"><span class="ds-badge ds-' + ds + '">' + (ds === 'dispatched' ? '전달 완료' : ds === 'failed' ? '전달 실패' : '브리지 대기') + '</span>' +
           '<span>' + esc(DS_LABEL[ds] || '') + '</span>' +
@@ -2823,7 +2642,7 @@
         }).join('') + '</ol></div>';
       html += '<div class="panel-section"><div class="sec-label">결과물 미리보기</div>' +
         (arts.length ? '<div class="art-list">' + arts.map((x) => artifactCardHTML(x)).join('') + '</div>'
-          : '<div class="empty-box">아직 산출물이 없습니다.<br>' + (t.status === 'review' ? '검수 승인 후 작업공간 보드에 자동 공유됩니다.' : '완료되면 작업공간 보드에 자동 공유됩니다.') + '</div>') +
+          : '<div class="empty-box">연결된 실제 산출물이 없습니다.<br>업무 등록 시 산출물 제목·URL을 입력하면 여기에 표시됩니다.</div>') +
       '</div>';
     }
     if (queued.length) {
@@ -2939,19 +2758,29 @@
             '<h2>📎 공유 산출물 보드 <span class="count">' + S.artifacts.length + '</span></h2>' +
             (S.artifacts.length
               ? '<div class="artifact-grid">' + S.artifacts.map((a) => artifactCardHTML(a, { gotoBtn: true })).join('') + '</div>'
-              : '<div class="empty-box">아직 공유된 산출물이 없습니다. 업무가 완료되면 이곳에 자동으로 올라옵니다.</div>') +
+              : '<div class="empty-box">등록된 실제 산출물이 없습니다.<br>workboard.html에서 업무를 완료 처리하며 산출물 제목·URL을 입력하면 여기에 표시됩니다.</div>') +
+          '</section>' +
+          '<section class="ws-section">' +
+            '<h2>📁 실제 Google Drive 파일 <span class="count">' + DRIVE_REAL_FILES.length + '</span></h2>' +
+            '<p class="ws-note">Google Drive <code>AI-Office/skills</code> 폴더에 실제로 올라가 있는 파일만 표시합니다. <code>AI-Office/shared/</code> 폴더는 현재 비어 있습니다.</p>' +
+            '<div class="drive-real-grid">' + DRIVE_REAL_FILES.map((f) =>
+              '<div class="drive-real-item">' +
+                '<span class="dr-ic">📄</span><b>' + esc(f.name) + '</b><small>' + esc(f.where) + ' · Drive</small>' +
+                '<a class="dr-link" href="' + DRIVE_SKILLS_URL + '" target="_blank" rel="noopener" title="Google Drive ' + esc(f.where) + ' 폴더 열기">Drive</a>' +
+                '<a class="dr-link" href="' + esc(f.local) + '" target="_blank" rel="noopener" title="파일 보기">보기</a>' +
+              '</div>').join('') + '</div>' +
           '</section>' +
           '<section class="ws-section">' +
             '<h2>🔗 협업 체인 <span class="count">' + chains.length + '</span></h2>' +
             '<p class="ws-note">선행 업무가 끝나면 담당 직원이 서류를 들고 후행 직원에게 직접 걸어가 전달합니다. 공용 워크보드(workboard.html)에서도 같은 내용을 실시간으로 볼 수 있어요.</p>' +
             (chains.length
               ? chains.map((chain) => '<div class="chain">' + chain.map(chainStepHTML).join('<span class="chain-arrow" aria-hidden="true">➜</span>') + '</div>').join('')
-              : '<div class="empty-box">협업 체인이 없습니다. 명령창에 “노원구 아파트 입찰 자료 만들어서 디자인까지”처럼 두 부서 이상이 걸린 업무를 지시하면 자동으로 만들어집니다.</div>') +
+              : '<div class="empty-box">협업 체인이 없습니다. 명령창에서 두 부서 이상이 걸린 업무를 지시하면 이어서 표시됩니다.</div>') +
           '</section>' +
         '</div>' +
         '<aside class="ws-side">' +
           '<h2>🕒 전체 타임라인</h2>' +
-          '<ol class="ev-list">' + (S.events.length ? S.events.map(evHTML).join('') : '<li class="ev-item">아직 기록이 없습니다</li>') + '</ol>' +
+          '<ol class="ev-list">' + (S.events.length ? S.events.map(evHTML).join('') : '<li class="ev-item">실데이터 모드 — 실제 업무·메시지 기록만 표시합니다. 아직 기록이 없습니다.</li>') + '</ol>' +
         '</aside>' +
       '</div>';
   }
@@ -2969,10 +2798,6 @@
     $$('[data-live-pct]', els.panel).forEach((el) => {
       const t = getTask(el.dataset.livePct);
       if (t) el.textContent = Math.round(t.progress) + '%';
-    });
-    $$('[data-countdown]', els.panel).forEach((el) => {
-      const t = getTask(el.dataset.countdown);
-      if (t && t.status === 'review') el.textContent = Math.max(0, Math.ceil((REVIEW_MS - (Date.now() - (t.reviewSince || Date.now()))) / 1000)) + '초';
     });
     $$('[data-last-report]', els.panel).forEach((el) => {
       const t = getTask(el.dataset.lastReport);
@@ -3014,12 +2839,12 @@
     '전체': 'everyone', '모두': 'everyone', '다들': 'everyone', '전원': 'everyone', '전체보고': 'everyone'
   };
   const CHAT_QUICK = [
-    { t: 'order', text: '@클로드 야구게임 UI 확인해서 수정해' },
-    { t: 'report', text: '@뮤즈 일 어디까지 됐어?' },
     { t: 'report', text: '@전체 보고' },
-    { t: 'order', text: '@에이닷올 거래처 전화 대신 걸어줘' },
-    { t: 'order', text: '@재미나이 노원구 입찰공고 문서 정리해' },
-    { t: 'order', text: '@버드 미읽음 메일 정리해' },
+    { t: 'report', text: '@피클 진도 보고' },
+    { t: 'order', text: '@클로드 업무 지시: ' },
+    { t: 'order', text: '@재미나이 업무 지시: ' },
+    { t: 'order', text: '@뮤즈 업무 지시: ' },
+    { t: 'order', text: '@버드 업무 지시: ' },
     { t: 'report', text: '@버드 진도 보고' }
   ];
   let chatTarget = 'everyone';
@@ -3053,9 +2878,10 @@
     const role = ag ? (ag.role + ' · ' + ag.dept) : '';
     const toAg = getAgent(m.to);
     const toLabel = m.to === 'everyone' ? '@전체' : (toAg ? '@' + toAg.name.replace(/ (실장|대리|사원|과장|주임)$/, '') : '');
-    const tag = m.kind === 'present' ? '<span class="chat-tag present">🤝 동석</span>'
+    const tag = (m.remote ? '<span class="chat-tag remote">🔌 실데이터</span>' : '') +
+      (m.kind === 'present' ? '<span class="chat-tag present">🤝 동석</span>'
       : m.kind === 'report' ? '<span class="chat-tag report">📊 진도 보고</span>'
-      : m.kind === 'order' ? '<span class="chat-tag order">📨 오더</span>' : '';
+      : m.kind === 'order' ? '<span class="chat-tag order">📨 오더</span>' : '');
     let deliver = '';
     if (m.taskId) {
       const tk = getTask(m.taskId);
@@ -3082,7 +2908,7 @@
       '</div>' +
     '</div>';
   }
-  const CHAT_EMPTY_HTML = '💬 사내 단톡방 — 누구든 불러서 오더를 내리거나 진도를 물어보세요.<br>예: “@클로드 야구게임 UI 확인해서 수정해” · “@뮤즈 일 어디까지 됐어?”<br>수신자를 고르고 <b>🤝 피클 실장 동석</b>을 켜면 실장이 사전 브리핑·리스크·후속 조치를 덧붙입니다.<br>오더는 <b>직접 webhook</b> 또는 <b>간접(피클 실장 브리지)</b> 패킷으로 실제 전달됩니다.';
+  const CHAT_EMPTY_HTML = '💬 사내 단톡방 — 실데이터 모드입니다. 지금은 표시할 실제 메시지가 없습니다.<br>· <b>🔌 실데이터 연결</b>을 설정하면 Supabase <code>office_messages</code>의 실제 지시·보고 메시지가 여기에 표시됩니다.<br>· 여기서 오더를 내리면 내가 등록한 실제 업무가 공용 워크보드에 저장됩니다 (가짜 진행률·가짜 응답 없음).<br>· 수신자를 고르고 <b>🤝 피클 실장 동석</b>을 켜면 현재 상태 기준 사전 브리핑을 덧붙입니다.';
 
   // 수신자 칩 · 전달 방식 · 빠른 예시는 한 번만 만들고, 이후에는 활성 클래스만 토글한다 (입력칸 영역은 절대 재생성 금지)
   function buildChatStatic() {
@@ -3112,7 +2938,7 @@
   // 메시지 목록만 갱신 — 새 메시지는 append, 전달 배지가 바뀐 메시지만 다시 그린다. 입력칸(form)은 건드리지 않는다
   function renderChatLog(stick) {
     if (!els.chatLog) return;
-    const list = Array.isArray(S.chat) ? S.chat : [];
+    const list = chatAllMessages();
     const sigs = list.map(chatMsgSig);
     const prev = els.chatLog._sigs || [];
     let keep = 0;
@@ -3156,7 +2982,7 @@
     if (els.chatBtn) els.chatBtn.classList.toggle('is-open', document.body.classList.contains('chat-open'));
   }
   function chatKey() {
-    const list = Array.isArray(S.chat) ? S.chat : [];
+    const list = chatAllMessages();
     const st = list.filter((m) => m.taskId).map((m) => {
       const t = getTask(m.taskId);
       return m.id + ':' + (t ? (t.dispatch_mode || '') + (t.dispatch_status || '') : '-');
@@ -3236,8 +3062,11 @@
     return postPacket(t, url, getAgent(t.assignee).name + ' webhook');
   }
 
+  function createdAnyUrl(res) {
+    return !!(res && res.created && res.created.some((c) => c.dispatch_status === 'dispatched' || c.dispatch_status === 'failed'));
+  }
   function chatOrder(target, text) {
-    if (!text) { chatPush('pickle', 'user', '무슨 업무를 지시할지 한 줄 적어 주세요. 예: “@클로드 야구게임 UI 확인해서 수정해”', 'system'); renderChat(); save(); return; }
+    if (!text) { chatPush('pickle', 'user', '무슨 업무를 지시할지 한 줄 적어 주세요. 예: “@클로드 주간 보고서 초안 정리해”', 'system'); renderChat(); save(); return; }
     const present = chatPresent && target !== 'pickle' && target !== 'everyone';
     const res = commandAssign(text, target === 'everyone' ? null : target, target === 'everyone' ? { assignMode: 'auto', skipDispatch: true } : { assignMode: present ? 'visit' : 'auto', huddle: present, skipDispatch: true });
     if (!res || !res.created || !res.created.length) { chatPush('pickle', 'user', '업무를 배정하지 못했습니다.', 'system'); renderChat(); return; }
@@ -3248,17 +3077,9 @@
     // 실제 전달 — 직접 webhook 또는 간접(피클 실장 브리지) 패킷
     res.created.forEach((c) => sendDelivery(c, res.chainLabel, briefing));
     if (present) {
-      chatPush('pickle', 'user', '🤝 동석 — 사전 브리핑: ' + ag.name + ' — 지금 ' + (cur && cur.status === 'working' ? '“' + truncate(cur.title, 22) + '” ' + Math.round(cur.progress) + '% 진행 중' : '대기 중') + '. 리스크: ' + (isBusy(head.assignee, head.id) ? '기존 업무와 겹쳐 우선순위 조정 필요' : '없음 — 바로 착수 가능') + '. 후속 조치: 완료되면 제가 검수·승인해서 산출물을 워크보드에 공유하겠습니다.', 'present');
+      chatPush('pickle', 'user', '🤝 동석 — 사전 브리핑: ' + ag.name + ' — 지금 ' + (cur && cur.status === 'working' ? '“' + truncate(cur.title, 22) + '” ' + Math.round(cur.progress) + '% 진행 중' : '등록된 진행 중 업무 없음') + '. ' + (isBusy(head.assignee, head.id) ? '기존 업무와 겹침 — 우선순위 조정 필요.' : '추가 부하 없음.'), 'present');
     }
-    if (res.created.length > 1) {
-      chatPush(head.assignee, 'user', '네! “' + truncate(head.title, 26) + '” 받았습니다. 협업 체인 ' + res.chainLabel + ' 순서로 진행하고, 착수·25/50/75%·완료를 공용 워크보드에 실시간 등록할게요.', 'reply', head.id);
-      res.created.slice(1).forEach((c) => {
-        const ca = getAgent(c.assignee);
-        chatPush(ca.id, 'user', '대기 — 선행 결과 받는 대로 “' + truncate(c.title, 24) + '” 이어받아 바로 착수하겠습니다.', 'reply', c.id);
-      });
-    } else {
-      chatPush(ag.id, 'user', '네! “' + truncate(head.title, 26) + '” 받았습니다 — 바로 착수해서 공용 워크보드에 실시간 진도 등록할게요.' + (present ? ' 실장님 동석 확인!' : ''), 'reply', head.id);
-    }
+    chatPush('pickle', 'user', '📨 실제 업무 등록 — ' + chainLabel + ' · ' + res.created.length + '건 워크보드 저장' + (createdAnyUrl(res) ? ' · webhook 전달 시도됨' : ' · 외부 전달 브리지 미설정(로컬 등록만)') + ' · 진행률은 실제 보고로만 갱신됩니다.', 'system', head.id);
     renderChat(); save();
   }
 
@@ -3269,9 +3090,9 @@
       const last = t.last_report_at ? timeAgo(t.last_report_at) : '아직 없음';
       const child = S.tasks.find((c) => c.parentId === t.id && c.status === 'queued');
       const next = child ? getAgent(child.assignee).name + '에게 전달 → “' + truncate(child.title, 20) + '”' : '100% 완료 보고 → 실장실 검수·승인 → 산출물 워크보드 공유';
-      return '“' + truncate(t.title, 26) + '” ' + pct + '% 진행 중이에요. 마지막 진도 보고 ' + last + ' · 다음 단계: ' + next + (pct < 100 ? ' · 예상 완료 약 ' + Math.max(1, Math.ceil((100 - pct) / (a.rate || 0.4))) + '초 후' : '') + '.';
+      return '“' + truncate(t.title, 26) + '” ' + pct + '% 진행 중. 마지막 진도 보고 ' + last + ' · 다음 단계: ' + next + '.';
     }
-    if (t && t.status === 'review') return '“' + truncate(t.title, 26) + '” 100% 완료해서 검수 대기 중이에요 (' + timeAgo(t.reviewSince || tnow) + ' 접수). 승인되면 산출물을 워크보드에 올립니다.';
+    if (t && t.status === 'review') return '“' + truncate(t.title, 26) + '” 검수 대기 (' + timeAgo(t.reviewSince || tnow) + ' 접수). 승인은 지사장님이 직접 합니다.';
     if (t && t.status === 'queued') {
       const p = t.parentId ? getTask(t.parentId) : null;
       return '“' + truncate(t.title, 26) + '” ' + (p ? getAgent(p.assignee).name + '의 “' + truncate(p.title, 18) + '” 완료를 기다리는 중이에요.' : '곧 착수합니다.');
@@ -3280,7 +3101,6 @@
     return lastDone ? '지금 맡은 업무는 없고, 마지막 완료는 “' + truncate(lastDone.title, 24) + '” (' + timeAgo(lastDone.doneAt) + ')예요. 새 업무 대기 중입니다.' : '지금 맡은 업무는 없고 새 업무 대기 중이에요.';
   }
   function chatReport(target) {
-    const tnow = now();
     const ids = target === 'everyone' ? AGENTS.map((a) => a.id) : [target];
     let any = false;
     ids.forEach((id) => {
@@ -3288,24 +3108,27 @@
       const R = RT[id];
       const t = activeTask(a);
       const st = agentStatus(a);
+      const pr = presenceOf(id);
       let line = chatAgentLine(a, t, st);
+      if (!t && pr) line = '실데이터 presence · ' + (PR_LABEL[pr.status] || pr.status || '대기') + (pr.current_note ? ' — ' + pr.current_note : '') + ' · ' + line;
       if (st === 'resting') line = '☕ ' + (REST_LINE[R.restSpot] || '휴식 중') + ' — ' + line;
       else if (st === 'sleeping') line = '💤 책상에서 꾸벅… — ' + line;
       else if (st === 'meeting') line = '🏢 회의 중 — ' + line;
       else if (st === 'offduty') line = '🏠 퇴근·한도 소진 중 — ' + line;
       else if (st === 'reporting') line = '📤 실장실 앞 완료 보고 중 — ' + line;
       else if (st === 'handoff') line = '📄 결과물 전달 중 — ' + line;
-      chatPush(id, 'user', line, 'report');
-      flashBubble(id, '보고! ' + (t ? truncate(t.title, 12) + (t.status === 'working' ? ' ' + Math.round(t.progress) + '%' : t.status === 'review' ? ' 검수 대기' : '') : '대기 중'), 4200);
+      // 실제 보고가 없는 상태를 AI가 대신 말하게 하지 않는다 — 시스템 집계로 사실만 기록.
+      chatPush('pickle', 'user', '📊 진도 보고 · ' + a.name + ' — ' + line, 'report');
+      flashBubble(id, t ? truncate(t.title, 12) + (t.status === 'working' ? ' ' + Math.round(t.progress) + '%' : t.status === 'review' ? ' 검수 대기' : '') : '등록된 실제 업무 없음', 4200);
       wakeFx(id);
       any = true;
     });
     if (any && chatPresent) {
       if (target === 'everyone') {
         const wN = S.tasks.filter((x) => x.status === 'working').length, rN = S.tasks.filter((x) => x.status === 'review').length;
-        chatPush('pickle', 'user', '🤝 동석 — 전체 현황 요약: 진행 중 ' + wN + '건 · 검수 대기 ' + rN + '건 · 공유 산출물 ' + S.artifacts.length + '건입니다. 막히는 건 없고, 완료되는 대로 제가 검수·승인 후 후속 업무까지 이어 붙이겠습니다.', 'present');
+        chatPush('pickle', 'user', '🤝 동석 — 전체 현황 요약: 등록된 실제 업무 ' + S.tasks.length + '건 (진행 중 ' + wN + ' · 검수 대기 ' + rN + ') · 등록 산출물 ' + S.artifacts.length + '건 · 실데이터 ' + (REAL.connected ? '연결됨(presence ' + Object.keys(REAL.presence).length + '명 · 메시지 ' + REAL.messages.length + '건)' : '미연결') + '.', 'present');
       } else if (target !== 'pickle') {
-        chatPush('pickle', 'user', '🤝 동석 — 위 진도 확인했습니다. 일정대로 가고 있고, 완료되면 제가 검수·승인하고 산출물을 워크보드에 공유하겠습니다.', 'present');
+        chatPush('pickle', 'user', '🤝 동석 — 위 진도는 현재 저장된 실제 업무 상태 기준입니다.', 'present');
       }
     }
     if (!any) chatPush('pickle', 'user', '보고받을 담당을 찾지 못했습니다.', 'system');
@@ -3355,7 +3178,7 @@
     if (document.body.classList.contains('chat-open')) closeChat();
     if (document.body.classList.contains('panel-open')) closePanel();
     markUserAction();
-    const arts = (S.artifacts || []).slice(0, 6);
+    const arts = (S.artifacts || []).filter((a) => !isLegacyDemoArtifact(a)).slice(0, 8);
     els.driveBody.innerHTML =
       '<a class="drive-open" href="' + DRIVE_ARCHIVE_URL + '" target="_blank" rel="noopener">📂 Google Drive \'AI-Office\' 폴더 열기</a>' +
       '<div class="drive-sub">' +
@@ -3364,13 +3187,21 @@
         '<a href="' + DRIVE_FOLDERS.inbox + '" target="_blank" rel="noopener">inbox<small>AI별 지시 우편함</small></a>' +
         '<a href="' + DRIVE_FOLDERS.outbox + '" target="_blank" rel="noopener">outbox<small>AI별 결과물</small></a>' +
       '</div>' +
-      '<div class="drive-note"><b>자료실 쓰임</b> — 직원들이 작업 중 필요한 기존 자료를 여기서 찾아 참고하고, 완료·승인된 산출물은 이 자료실에 정리합니다. 폴더 구조는 <code>drive-store/folders.json</code>(AI-Office · shared · workboard · inbox/outbox/{agent})과 같습니다.</div>' +
-      '<div class="drive-note"><b>연동 상태</b> — 실제 Google Drive 공용 폴더(<code>AI-Office</code>)가 생성되어 명판이 위 링크로 연결됩니다. 자료실 방문·정리 <b>모션과 로그는 시뮬레이션</b>이며, 실제 <code>shared_store</code> 업로드 연동 전까지는 파일을 직접 올리지는 않습니다.</div>' +
-      '<div class="drive-list"><h4>최근 자료실에 정리된 산출물 (' + S.artifacts.length + '건)</h4>' +
+      '<div class="drive-note"><b>AI-Office/shared/ 폴더</b> — 현재 <b>비어 있음</b>. 실제 완료 산출물이 Drive에 올라오기 전까지는 아무것도 표시하지 않습니다.</div>' +
+      '<div class="drive-note"><b>실데이터 모드</b> — 시뮬레이션 산출물·가짜 「완료」 기록은 모두 제거했습니다. 아래 목록은 ① 실제 Drive <code>AI-Office/skills</code> 폴더에 있는 파일(README.md + skills 7종)과 ② 사용자가 직접 등록한 실제 산출물뿐입니다.</div>' +
+      '<div class="drive-list"><h4>📄 실제 Drive에 올라가 있는 파일 (' + DRIVE_REAL_FILES.length + ')</h4>' +
+        DRIVE_REAL_FILES.map((f) =>
+          '<div class="drive-item"><span>📄</span><b>' + esc(f.name) + '</b><span class="where">' + esc(f.where) + '</span>' +
+          '<a class="drive-item-link" href="' + DRIVE_SKILLS_URL + '" target="_blank" rel="noopener">Drive</a>' +
+          '<a class="drive-item-link" href="' + esc(f.local) + '" target="_blank" rel="noopener">보기</a></div>').join('') +
+      '</div>' +
+      '<div class="drive-list"><h4>📎 연결된 실제 산출물 (' + S.artifacts.length + '건)</h4>' +
         (arts.length ? arts.map((art) => {
           const ag = getAgent(art.agentId);
-          return '<div class="drive-item"><span>' + (TYPE_ICON[art.type] || '📄') + '</span><b>' + esc(art.title) + '</b><span>' + esc(ag ? ag.name : '') + '</span><span class="sim">시뮬레이션</span><time>' + timeAgo(art.createdAt) + '</time></div>';
-        }).join('') : '<div class="drive-item"><b>아직 정리된 산출물이 없습니다</b></div>') +
+          return '<div class="drive-item"><span>' + (TYPE_ICON[art.type] || '📄') + '</span><b>' + esc(art.title) + '</b><span>' + esc(ag ? ag.name : '') + '</span>' +
+            (art.url ? '<a class="drive-item-link" href="' + esc(art.url) + '" target="_blank" rel="noopener">열기</a>' : '') +
+            '<time>' + timeAgo(art.createdAt) + '</time></div>';
+        }).join('') : '<div class="drive-item"><span>📎</span><b>등록된 실제 산출물이 없습니다 — workboard.html에서 업무 등록 시 산출물 제목·URL을 입력하면 여기에 연결됩니다</b></div>') +
       '</div>';
     els.driveModal.classList.add('open');
   }
@@ -3432,13 +3263,10 @@
     els.cmdAssignee.innerHTML = '<option value="">🤖 자동 배정 (피클 실장)</option>' +
       AGENTS.filter((a) => a.id !== 'pickle').map((a) => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('');
     els.cmdMode.value = S.assignMode || 'auto';
+    // 입력칸 채우기용 예시 칩만 — 누르자마자 가짜 업무를 만드는 시연 버튼(DEMO_ACTIONS)은 제거.
     els.cmdChips.innerHTML =
-      CHIP_COMMANDS.map((c) => '<button class="chip" type="button" data-cmd="' + esc(c) + '">' + esc(c) + '</button>').join('') +
-      '<span class="chip-sep" aria-hidden="true"></span>' +
-      DEMO_ACTIONS.map((d) => '<button class="chip chip-demo" type="button" data-demo="' + d.id + '">' + d.label + '</button>').join('');
+      CHIP_COMMANDS.map((c) => '<button class="chip" type="button" data-cmd="' + esc(c) + '">' + esc(c) + '</button>').join('');
     els.cmdChips.addEventListener('click', (e) => {
-      const demo = e.target.closest('.chip-demo');
-      if (demo) { runDemo(demo.dataset.demo); return; }
       const chip = e.target.closest('.chip');
       if (!chip) return;
       els.cmdInput.value = chip.dataset.cmd;
@@ -3528,6 +3356,16 @@
     els.driveBody = $('#driveBody');
     els.driveClose = $('#driveClose');
     els.toastWrap = $('#toastWrap');
+    els.realBtn = $('#realBtn');
+    els.realBtnTxt = $('#realBtnTxt');
+    els.realModal = $('#realModal');
+    els.realBody = $('#realBody');
+    els.realForm = $('#realForm');
+    els.realUrl = $('#realUrl');
+    els.realKey = $('#realKey');
+    els.realStatus = $('#realStatus');
+    els.realClose = $('#realClose');
+    els.realDisconnect = $('#realDisconnect');
   }
 
   function bindGlobalEvents() {
@@ -3647,9 +3485,41 @@
     els.sheetBackdrop.addEventListener('click', closePanel);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
-      if (els.driveModal && els.driveModal.classList.contains('open')) closeDriveModal();
+      if (els.realModal && els.realModal.classList.contains('open')) closeRealModal();
+      else if (els.driveModal && els.driveModal.classList.contains('open')) closeDriveModal();
       else if (document.body.classList.contains('panel-open')) closePanel();
       else if (document.body.classList.contains('chat-open')) closeChat();
+    });
+
+    // 🔌 실데이터 연결 모달 — Supabase URL + anon key 는 이 기기 localStorage 에만 저장
+    if (els.realBtn) els.realBtn.addEventListener('click', openRealModal);
+    if (els.realClose) els.realClose.addEventListener('click', closeRealModal);
+    if (els.realModal) els.realModal.addEventListener('click', (e) => { if (e.target === els.realModal) closeRealModal(); });
+    if (els.realForm) els.realForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const url = String(els.realUrl ? els.realUrl.value : '').trim().replace(/\/+$/, '');
+      const key = String(els.realKey ? els.realKey.value : '').trim();
+      if (!/^https?:\/\//i.test(url)) { toast('⚠ Supabase URL을 https://… 형식으로 입력해 주세요'); if (els.realUrl) els.realUrl.focus(); return; }
+      if (!key) { toast('⚠ anon public key를 입력해 주세요'); if (els.realKey) els.realKey.focus(); return; }
+      REAL.cfg = { url, key };
+      saveRealCfg(REAL.cfg);
+      REAL.error = ''; REAL.connected = false;
+      updateRealBadge(); renderRealModalStatus();
+      toast('🔌 실데이터 연결 시도 — office_presence · office_messages 불러오는 중');
+      fetchRealData().then((ok) => {
+        toast(ok ? '🔌 실데이터 연결됨 — presence ' + Object.keys(REAL.presence).length + '명 · 메시지 ' + REAL.messages.length + '건' : '⚠ 실데이터 연결 실패 — ' + (REAL.error || '응답 없음'));
+        renderRealModalStatus();
+      });
+      startRealPolling();
+    });
+    if (els.realDisconnect) els.realDisconnect.addEventListener('click', () => {
+      REAL.cfg = null; REAL.connected = false; REAL.error = ''; REAL.presence = {}; REAL.messages = [];
+      saveRealCfg(null);
+      if (els.realUrl) els.realUrl.value = '';
+      if (els.realKey) els.realKey.value = '';
+      updateRealBadge(); renderRealModalStatus();
+      renderChat(true); save(); render(true);
+      toast('🔌 실데이터 연결 해제 — 저장된 URL·key 삭제');
     });
 
     els.meetBtn.addEventListener('click', () => { if (S.meeting.presenter) endMeeting(false); else summonAll(); });
@@ -3703,8 +3573,9 @@
       applyTab('office');
       fitStage();
       render(true);
+      renderChat(true);
       save();
-      toast('↺ 데모 상태를 처음으로 초기화했습니다');
+      toast('↺ 초기화 완료 — 진짜 빈 실데이터 상태 (가짜 데모 없음)');
     });
 
     window.addEventListener('resize', () => { fitStage(); });
@@ -3751,8 +3622,12 @@
     render(true);
     applyPositions();
     save();
+    // 🔌 실데이터 연결 — 기기에 저장된 Supabase URL·anon key 가 있으면 office_presence·office_messages 를 불러온다
+    REAL.cfg = loadRealCfg();
+    updateRealBadge();
+    renderRealModalStatus();
+    if (REAL.cfg) { fetchRealData(true).then(() => startRealPolling()); }
     lastTickWall = Date.now();
-    autoNextEventAt = Date.now() + AUTO_EVENT_MIN_MS + Math.floor(Math.random() * (AUTO_EVENT_MAX_MS - AUTO_EVENT_MIN_MS));
     setInterval(tick, 1000);
     requestAnimationFrame(frame);
     setTimeout(() => els.stageHint.classList.add('show'), 300);
@@ -3765,12 +3640,14 @@
   window.AIOffice = {
     get state() { return S; }, RT, SPOTS, NODES, AGENTS, AGENT_MAP, SEQS, CHANNELS,
     get autoNextEventAt() { return autoNextEventAt; },
-    agentStatus, activeTask, commandAssign, runDemo, summonAll, summonAgent, dismissAgent, endMeeting,
+    agentStatus, activeTask, commandAssign, summonAll, summonAgent, dismissAgent, endMeeting,
     sendRest, sendSleep, doReassign, approveTask, rejectTask, tick, render, fitStage, openPanel, closePanel,
     copyPacket, buildDispatchPacket, setOffDuty, applyFallback, isOffDuty, isBusy, pickBackup, STORAGE_KEY, SYNC_CHANNEL,
-    setAuto, runAutoEvent, autoBlocked, autoAssignChore, markUserAction, chooseIdleRoam, idleRoamTick, AUTO_CHORES, VISIT_LINES, spotOccupied, SPOT_GROUP,
+    setAuto, runAutoEvent, autoBlocked, markUserAction, chooseIdleRoam, idleRoamTick, AUTO_CHORES, VISIT_LINES, spotOccupied, SPOT_GROUP,
     openChat, closeChat, toggleChat, chatSend, chatOrder, chatReport, sendDelivery, chatPickup: null,
-    openDriveModal, closeDriveModal, DRIVE_ARCHIVE_URL, DRIVE_FOLDERS,
+    openDriveModal, closeDriveModal, DRIVE_ARCHIVE_URL, DRIVE_FOLDERS, DRIVE_REAL_FILES, DRIVE_SKILLS_URL,
+    REAL, CONFIG_KEY, STATE_V, isLegacyDemoTask, isLegacyDemoArtifact, loadRealCfg, saveRealCfg, fetchRealData,
+    openRealModal, closeRealModal, updateRealBadge, presenceOf, chatAllMessages, seed,
     get chat() { return { target: chatTarget, present: chatPresent, mode: chatMode }; },
     set chatMode(v) { chatMode = v === 'direct' ? 'direct' : 'indirect'; },
     set chatTarget(v) { chatTarget = v; },
