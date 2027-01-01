@@ -2522,6 +2522,7 @@
       '</svg>';
   }
 
+  let lastStatsKey = '';
   function updateStats() {
     const c = { working: 0, meet: 0, review: 0, rest: 0, done: 0 };
     AGENTS.forEach((a) => {
@@ -2532,15 +2533,20 @@
       else if (st === 'resting' || st === 'sleeping' || st === 'offduty' || st === 'idle') c.rest++;
       else if (st === 'done') c.done++;
     });
-    els.topStats.innerHTML =
-      '<span class="stat" style="--dot:#3b82f6"><i></i>작업 중 <b>' + c.working + '</b></span>' +
-      '<span class="stat" style="--dot:#8b5cf6"><i></i>회의·지시 <b>' + c.meet + '</b></span>' +
-      '<span class="stat" style="--dot:#f59e0b"><i></i>보고·검수 <b>' + c.review + '</b></span>' +
-      '<span class="stat" style="--dot:#14b8a6"><i></i>휴식·퇴근 <b>' + c.rest + '</b></span>' +
-      '<span class="stat" style="--dot:#22a565"><i></i>완료 <b>' + c.done + '</b></span>';
+    const statsKey = [c.working, c.meet, c.review, c.rest, c.done].join(',');
+    if (statsKey !== lastStatsKey) {
+      lastStatsKey = statsKey;
+      els.topStats.innerHTML =
+        '<span class="stat" style="--dot:#3b82f6"><i></i>작업 중 <b>' + c.working + '</b></span>' +
+        '<span class="stat" style="--dot:#8b5cf6"><i></i>회의·지시 <b>' + c.meet + '</b></span>' +
+        '<span class="stat" style="--dot:#f59e0b"><i></i>보고·검수 <b>' + c.review + '</b></span>' +
+        '<span class="stat" style="--dot:#14b8a6"><i></i>휴식·퇴근 <b>' + c.rest + '</b></span>' +
+        '<span class="stat" style="--dot:#22a565"><i></i>완료 <b>' + c.done + '</b></span>';
+    }
     els.tabArtifactCount.textContent = S.artifacts.length;
     if (els.wbSummary) els.wbSummary.textContent = '작업 ' + c.working + ' · 회의/지시 ' + c.meet + ' · 보고/검수 ' + c.review + ' · 휴식/퇴근 ' + c.rest + ' · 완료 ' + c.done;
-    els.meetBtn.textContent = S.meeting.presenter ? '🔚 회의 종료' : '📢 회의 소집';
+    const meetTxt = S.meeting.presenter ? '🔚 회의 종료' : '📢 회의 소집';
+    if (els.meetBtn.textContent !== meetTxt) els.meetBtn.textContent = meetTxt;
     els.meetBtn.classList.toggle('is-on', !!S.meeting.presenter);
   }
 
@@ -2733,7 +2739,7 @@
           '<span>' + esc(DS_LABEL[ds] || '') + '</span>' +
           '<button class="btn-copy" type="button" data-act="copy-packet" data-task="' + t.id + '">📋 지시서 복사</button>' +
         '</div>' +
-        '<div class="task-meta"><span>🧾 진도 보고 필수 · 마지막 보고 <b>' + (t.last_report_at ? timeAgo(t.last_report_at) : '없음') + '</b></span></div>' +
+        '<div class="task-meta"><span>🧾 진도 보고 필수 · 마지막 보고 <b data-last-report="' + t.id + '">' + (t.last_report_at ? timeAgo(t.last_report_at) : '없음') + '</b></span></div>' +
         (t.fallback ? '<div class="fallback-note">⚠ 원 담당 ' + esc(getAgent(t.fallback.from).name) + ' 대신 <b>' + esc(getAgent(t.fallback.to).name) + '</b> 투입 (' + esc(t.fallback.reason) + ')</div>' : '') +
         (st === 'offduty'
           ? '<div class="fallback-bar"><span>🏠 ' + esc(a.name) + ' 퇴근 중 — <b>' + esc(getAgent(pickBackup(a.id, t.id) || 'pickle').name) + '</b>에게 대체 투입할 수 있어요.</span>' +
@@ -2831,18 +2837,44 @@
     return html;
   }
 
+  // 업무지시 윈도우 안의 입력칸(명령 textarea · webhook URL input)에 포커스가 있는지
+  function panelFieldFocused() {
+    const ae = document.activeElement;
+    return !!(ae && els.panel && els.panel.contains(ae) && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'));
+  }
+  // 입력 중에는 innerHTML을 다시 그리지 않고 변하는 값(상태 배지 · 지시 방식 칩)만 DOM을 직접 패치
+  function updatePanelLive(a) {
+    if (!els.panel) return;
+    const st = agentStatus(a);
+    const pill = $('.panel-name .status-pill', els.panel);
+    if (pill && pill._st !== st) {
+      pill._st = st;
+      pill.className = 'status-pill st-' + st;
+      pill.textContent = STATUS_LABEL[st];
+    }
+    $$('.cw-modes [data-mode]', els.panel).forEach((btn) => {
+      const on = btn.dataset.mode === (S.assignMode || 'auto');
+      if (btn.classList.contains('on') !== on) btn.classList.toggle('on', on);
+    });
+  }
+
   function renderPanel(force) {
     if (!document.body.classList.contains('panel-open')) {
       if (els.panel.innerHTML) els.panel.innerHTML = '';
       lastPanelKey = '';
+      pendingRebuild = false;
       return;
     }
     const a = getAgent(S.selectedId) || getAgent('pickle');
     const key = panelKey(a);
+    // 입력칸에 포커스가 있는 동안은 강제 렌더(자율 틱의 render(structural) · 원격 동기화의 render(true))라도
+    // innerHTML 전체 재렌더를 절대 하지 않는다 — 포커스 · IME 한글 조합 · 커서 · 입력 텍스트 보존
+    if (panelFieldFocused()) {
+      pendingRebuild = true;
+      updatePanelLive(a);
+      return;
+    }
     if (!force && key === lastPanelKey) return;
-    const active = document.activeElement;
-    const typing = active && els.panel.contains(active) && (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT');
-    if (typing && !force) { pendingRebuild = true; return; }
     pendingRebuild = false;
     lastPanelKey = key;
     const prev = $('.cw-scroll', els.panel);
@@ -2941,6 +2973,11 @@
     $$('[data-countdown]', els.panel).forEach((el) => {
       const t = getTask(el.dataset.countdown);
       if (t && t.status === 'review') el.textContent = Math.max(0, Math.ceil((REVIEW_MS - (Date.now() - (t.reviewSince || Date.now()))) / 1000)) + '초';
+    });
+    $$('[data-last-report]', els.panel).forEach((el) => {
+      const t = getTask(el.dataset.lastReport);
+      const s = t && t.last_report_at ? timeAgo(t.last_report_at) : '없음';
+      if (el.textContent !== s) el.textContent = s;
     });
     $$('[data-chain-pct]', els.ws).forEach((el) => {
       const t = getTask(el.dataset.chainPct);
@@ -3045,34 +3082,77 @@
       '</div>' +
     '</div>';
   }
-  function renderChat(stick) {
-    if (!els.chatPanel) return;
-    lastChatKey = chatKey();
-    if (els.chatRecip) {
+  const CHAT_EMPTY_HTML = '💬 사내 단톡방 — 누구든 불러서 오더를 내리거나 진도를 물어보세요.<br>예: “@클로드 야구게임 UI 확인해서 수정해” · “@뮤즈 일 어디까지 됐어?”<br>수신자를 고르고 <b>🤝 피클 실장 동석</b>을 켜면 실장이 사전 브리핑·리스크·후속 조치를 덧붙입니다.<br>오더는 <b>직접 webhook</b> 또는 <b>간접(피클 실장 브리지)</b> 패킷으로 실제 전달됩니다.';
+
+  // 수신자 칩 · 전달 방식 · 빠른 예시는 한 번만 만들고, 이후에는 활성 클래스만 토글한다 (입력칸 영역은 절대 재생성 금지)
+  function buildChatStatic() {
+    if (els.chatRecip && !els.chatRecip.dataset.built) {
       els.chatRecip.innerHTML = CHAT_TARGETS.map((c) => {
         const ag = getAgent(c.id);
         const col = c.id === 'everyone' ? '#4f46e5' : (ag ? ag.c : '#4f46e5');
         return '<button type="button" class="chat-chip' + (chatTarget === c.id ? ' on' : '') + '" data-chat-target="' + c.id + '" style="--c:' + col + '">' + c.label + '</button>';
       }).join('');
+      els.chatRecip.dataset.built = '1';
+    }
+    if (els.chatModeRow && !els.chatModeRow.dataset.built) {
+      els.chatModeRow.innerHTML = '<span class="cm-label">전달</span>' +
+        '<button type="button" class="chat-mode' + (chatMode === 'direct' ? ' on' : '') + '" data-chat-mode="direct" title="해당 AI webhook으로 지시 패킷을 직접 POST">⚡ 직접 webhook</button>' +
+        '<button type="button" class="chat-mode' + (chatMode === 'indirect' ? ' on' : '') + '" data-chat-mode="indirect" title="피클 실장 경유 브리지 패킷(사전 브리핑 + 공용 워크보드 실시간 진도 등록 필수 포함)">🧭 간접(실장 브리지)</button>';
+      els.chatModeRow.dataset.built = '1';
+    }
+    if (els.chatQuick && !els.chatQuick.dataset.built) {
+      els.chatQuick.innerHTML = CHAT_QUICK.map((q) => '<button type="button" class="chat-q" data-chat-quick="' + esc(q.text) + '" data-chat-kind="' + q.t + '">' + esc(q.text) + '</button>').join('');
+      els.chatQuick.dataset.built = '1';
+    }
+  }
+  function chatMsgSig(m) {
+    const tk = m.taskId ? getTask(m.taskId) : null;
+    return m.id + '|' + (tk ? (tk.dispatch_mode || '') + '|' + (tk.dispatch_status || '') : '');
+  }
+  // 메시지 목록만 갱신 — 새 메시지는 append, 전달 배지가 바뀐 메시지만 다시 그린다. 입력칸(form)은 건드리지 않는다
+  function renderChatLog(stick) {
+    if (!els.chatLog) return;
+    const list = Array.isArray(S.chat) ? S.chat : [];
+    const sigs = list.map(chatMsgSig);
+    const prev = els.chatLog._sigs || [];
+    let keep = 0;
+    while (keep < prev.length && keep < sigs.length && prev[keep] === sigs[keep]) keep++;
+    if (!list.length) {
+      if (!els.chatLog.querySelector('.chat-empty')) els.chatLog.innerHTML = '<div class="chat-empty">' + CHAT_EMPTY_HTML + '</div>';
+      els.chatLog._sigs = [];
+      return;
+    }
+    const em = els.chatLog.querySelector('.chat-empty');
+    if (em) em.remove();
+    const msgNodes = Array.from(els.chatLog.children).filter((n) => n.classList.contains('chat-msg'));
+    if (msgNodes.length > keep) msgNodes.slice(keep).forEach((n) => n.remove());
+    if (msgNodes.length < keep) keep = msgNodes.length;
+    if (keep < list.length) {
+      const tmp = document.createElement('div');
+      const frag = document.createDocumentFragment();
+      for (let i = keep; i < list.length; i++) {
+        tmp.innerHTML = chatMsgHTML(list[i]);
+        if (tmp.firstElementChild) frag.appendChild(tmp.firstElementChild);
+      }
+      els.chatLog.appendChild(frag);
+    }
+    els.chatLog._sigs = sigs;
+    if (stick !== false) els.chatLog.scrollTop = els.chatLog.scrollHeight;
+  }
+  function renderChat(stick) {
+    if (!els.chatPanel) return;
+    lastChatKey = chatKey();
+    buildChatStatic();
+    if (els.chatRecip) {
+      $$('[data-chat-target]', els.chatRecip).forEach((b) => b.classList.toggle('on', b.dataset.chatTarget === chatTarget));
     }
     const canPres = chatTarget !== 'pickle' && chatTarget !== 'everyone';
     if (els.chatPickle) { els.chatPickle.disabled = !canPres; els.chatPickle.checked = canPres ? !!chatPresent : false; }
     if (els.chatPresRow) els.chatPresRow.classList.toggle('is-disabled', !canPres);
     if (els.chatModeRow) {
-      els.chatModeRow.innerHTML = '<span class="cm-label">전달</span>' +
-        '<button type="button" class="chat-mode' + (chatMode === 'direct' ? ' on' : '') + '" data-chat-mode="direct" title="해당 AI webhook으로 지시 패킷을 직접 POST">⚡ 직접 webhook</button>' +
-        '<button type="button" class="chat-mode' + (chatMode === 'indirect' ? ' on' : '') + '" data-chat-mode="indirect" title="피클 실장 경유 브리지 패킷(사전 브리핑 + 공용 워크보드 실시간 진도 등록 필수 포함)">🧭 간접(실장 브리지)</button>';
+      $$('[data-chat-mode]', els.chatModeRow).forEach((b) => b.classList.toggle('on', b.dataset.chatMode === chatMode));
     }
-    if (els.chatLog) {
-      const list = Array.isArray(S.chat) ? S.chat : [];
-      els.chatLog.innerHTML = list.length
-        ? list.map(chatMsgHTML).join('')
-        : '<div class="chat-empty">💬 사내 단톡방 — 누구든 불러서 오더를 내리거나 진도를 물어보세요.<br>예: “@클로드 야구게임 UI 확인해서 수정해” · “@뮤즈 일 어디까지 됐어?”<br>수신자를 고르고 <b>🤝 피클 실장 동석</b>을 켜면 실장이 사전 브리핑·리스크·후속 조치를 덧붙입니다.<br>오더는 <b>직접 webhook</b> 또는 <b>간접(피클 실장 브리지)</b> 패킷으로 실제 전달됩니다.</div>';
-      if (stick !== false) els.chatLog.scrollTop = els.chatLog.scrollHeight;
-    }
-    if (els.chatQuick) {
-      els.chatQuick.innerHTML = CHAT_QUICK.map((q) => '<button type="button" class="chat-q" data-chat-quick="' + esc(q.text) + '" data-chat-kind="' + q.t + '">' + esc(q.text) + '</button>').join('');
-    }
+    renderChatLog(stick);
     if (els.chatBtn) els.chatBtn.classList.toggle('is-open', document.body.classList.contains('chat-open'));
   }
   function chatKey() {
@@ -3522,6 +3602,7 @@
     });
     els.panel.addEventListener('input', (e) => {
       if (!e.target) return;
+      markUserAction();
       if (e.target.id === 'agentCmdInput') panelDraft[S.selectedId] = e.target.value;
       if (e.target.dataset && e.target.dataset.webhook) {
         S.webhooks = S.webhooks || {};
