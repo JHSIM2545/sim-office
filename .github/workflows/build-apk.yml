@@ -1,0 +1,28 @@
+name: Build SimOffice.apk
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/build-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - name: Build debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Publish APK to release sim-office-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk SimOffice.apk
+          gh release view sim-office-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create sim-office-latest -R "$GITHUB_REPOSITORY" -t "SIM Office (심 오피스) 최신 APK" -n "SIM Office (심 오피스) 7인 Android 앱 + 대형 현황판 홈 위젯 (debug 서명 · sideload 설치용)"
+          gh release upload sim-office-latest SimOffice.apk -R "$GITHUB_REPOSITORY" --clobber
+          gh release view sim-office-latest -R "$GITHUB_REPOSITORY" --json url,assets
