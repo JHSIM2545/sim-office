@@ -3,159 +3,134 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#eef2fb">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Ccircle cx='32' cy='30' r='17' fill='%23fff'/%3E%3Ccircle cx='25' cy='28' r='2.4' fill='%2322304a'/%3E%3Ccircle cx='39' cy='28' r='2.4' fill='%2322304a'/%3E%3Cpath d='M27 36 Q32 40 37 36' fill='none' stroke='%2322304a' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
-  <title>SIM Office (심 오피스) · 3D 디오라마 · 자율 Living Office</title>
-  <meta name="description" content="SIM Office (심 오피스) — AI 직원 7명이 스스로 살아 움직이며 일하는 3D 가상 오피스">
+  <meta name="theme-color" content="#edf1f8">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2310b981'/%3E%3Ccircle cx='32' cy='30' r='17' fill='%23fff'/%3E%3Ccircle cx='25' cy='28' r='2.4' fill='%231f2937'/%3E%3Ccircle cx='39' cy='28' r='2.4' fill='%231f2937'/%3E%3Cpath d='M27 36 Q32 40 37 36' fill='none' stroke='%231f2937' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M20 14 24 6l8 6 8-6 4 8z' fill='%23f6c453'/%3E%3C/svg%3E">
+  <title>SIM Office (심 오피스) · 피클 대장판 — 3D 사무실 · 실시간 단톡방</title>
+  <meta name="description" content="SIM Office (심 오피스) 피클 대장판 — 7인 AI 직원이 일하는 3D 사무실과 실시간 단톡방 · 결과 취합 보드">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body data-tab="office">
-  <header class="hud" id="hud">
+<body>
+<div class="app" id="app">
+  <header class="topbar">
     <div class="brand">
-      <div class="brand-badge" aria-hidden="true">🏢</div>
+      <span class="brand-badge" aria-hidden="true">🏢</span>
       <div class="brand-txt">
-        <h1>SIM Office (심 오피스)</h1>
-        <p>3D 디오라마 · AI 직원 7명 · 자율 Living Office</p>
+        <h1>SIM Office <small>심 오피스</small></h1>
+        <p>👑 피클 대장판 · 3D 사무실 · 실시간 단톡방</p>
       </div>
     </div>
-
-    <nav class="tabs" role="tablist" aria-label="화면 전환">
-      <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="office">🏢 사무실</button>
-      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="workspace">🗂 작업공간 <span class="tab-count" id="tabArtifactCount">0</span></button>
-    </nav>
-
-    <div class="stats" id="topStats" aria-label="현황 요약"></div>
-
-    <div class="hud-actions">
-      <button class="btn-real is-off" id="realBtn" type="button" title="실데이터 연결 — Supabase URL·anon key로 office_presence·office_messages 불러오기">🔌 <span class="real-lbl" id="realBtnTxt">실데이터 미연결</span></button>
-      <button class="btn-chat" id="chatBtn" type="button" title="공통 명령창(단톡방) — 누구든 불러서 오더·진도 보고·피클 실장 동석">💬 <span class="chat-lbl">단톡방</span></button>
-      <button class="btn-auto is-on" id="autoBtn" type="button" aria-pressed="true" title="자율 생활·업무 엔진 ON/OFF — 켜면 아무것도 누르지 않아도 사무실이 스스로 움직입니다">🤖 자율 ON</button>
-      <a class="btn-wb" id="wbLink" href="workboard.html" title="공용 워크보드 페이지로 이동">📋 <span class="wb-lbl">워크보드</span></a>
-      <button class="btn-meet" id="meetBtn" type="button" title="전 직원을 회의실로 소집합니다">📢 회의 소집</button>
-      <button class="btn-reset" id="resetBtn" type="button" title="저장된 상태를 지우고 진짜 빈 실데이터 상태로 되돌립니다">↺ 초기화</button>
+    <div class="top-actions">
+      <span class="rt-badge is-off" id="rtBadge" title="실데이터 연결 상태">⚪ 실데이터 미연결</span>
+      <button type="button" class="btn-ico" id="realBtn" title="Supabase 실데이터 연결 설정 (office_messages · office_presence · Realtime)">🔌</button>
+      <button type="button" class="btn-link" id="driveBtn" title="Google Drive AI-Office 자료실">📁 <span>Drive 자료실</span></button>
+      <a class="btn-link" id="wbLink" href="workboard.html" title="공용 워크보드 페이지로 이동">📋 <span>워크보드</span></a>
     </div>
   </header>
 
-  <main class="layout" id="layout">
-    <section class="office-pane" id="tab-office" aria-label="가상 사무실">
-      <div class="stage-wrap" id="stageWrap">
-        <div class="stage" id="stage">
-          <div class="office" id="office">
-            <div class="slide-layer" id="slideLayer" aria-hidden="true"></div>
-            <div class="glow-layer" id="glowLayer" aria-hidden="true"></div>
-            <button class="drive-sign" id="driveSign" type="button" title="Google Drive 자료실(AI-Office 공용 폴더) 안내 열기 — 자료는 여기서 찾아 참고하고, 결과물은 여기 정리합니다">
-              <span class="ds-ic" aria-hidden="true">📁</span>
-              <span class="ds-txt"><b>Google Drive 자료실</b><em>AI-Office 공용 폴더</em></span>
-            </button>
-            <div class="agents" id="agents"></div>
-          </div>
-          <div class="stage-hint" id="stageHint">캐릭터를 누르면 업무지시 윈도우가 열립니다</div>
+  <main class="split" id="split">
+    <section class="office-pane" id="officePane" aria-label="3D 사무실">
+      <div class="office-top">
+        <div class="office-title">🏢 <b>3D 사무실</b> <span id="officeSub">실데이터 미연결</span></div>
+        <div class="office-ctrl">
+          <button type="button" id="officeZoom" title="3D 사무실을 크게 보기">🔍 크게</button>
+          <button type="button" id="officeToggle" title="3D 사무실 접기/펼치기">▲ 접기</button>
         </div>
-        <button class="zoom-btn" id="zoomBtn" type="button" aria-label="확대 보기 전환">🔍 크게</button>
       </div>
-
-      <section class="work-board" id="workBoard" aria-label="Work Board — 실시간 업무 보드">
-        <div class="wb-head">
-          <span class="wb-title">📋 <b>Work Board</b> <span class="wb-sum" id="wbSummary"></span></span>
-          <button class="wb-toggle" id="wbToggle" type="button">접기 ▴</button>
+      <div class="office-stage">
+        <div class="office3d" id="office3d" role="img" aria-label="SIM Office 3D 사무실 — 피클 대장과 7인 AI 책상, 회의 탁자, 소파 휴게 구역, Google Drive 자료실"></div>
+        <div class="office-fallback" id="officeFallback" hidden>
+          <div class="fb-note">이 기기에서는 3D 사무실(WebGL)을 그릴 수 없어요 — 단톡방·취합은 그대로 사용할 수 있습니다.</div>
+          <div class="fb-grid" id="fallbackGrid"></div>
         </div>
-        <div class="wb-list" id="wbList"></div>
-      </section>
-
-      <div class="cmd-bar" id="commandBar">
-        <form class="cmd-row" id="cmdForm" autocomplete="off">
-          <span class="cmd-ic" aria-hidden="true">⚡</span>
-          <input id="cmdInput" type="text" placeholder="예: 주간 보고서 초안 정리해서 문서·이미지까지" aria-label="비서실 명령 입력">
-          <select id="cmdAssignee" aria-label="담당 직원 지정"></select>
-          <select id="cmdMode" aria-label="지시 방식 선택">
-            <option value="auto">🤖 자동(연출)</option>
-            <option value="visit">🏃 찾아가기</option>
-            <option value="summon">📞 불러서</option>
-            <option value="urgent">⚡ 급하게(대체)</option>
-          </select>
-          <button class="btn-send" type="submit" id="cmdSend">지시</button>
-        </form>
-        <div class="cmd-chips" id="cmdChips" aria-label="명령 예시와 시연 버튼"></div>
       </div>
+      <div class="office-foot">👆 캐릭터를 누르면 <b>@멘션</b> · 📁 책장/명판을 누르면 <b>Google Drive 자료실</b></div>
     </section>
 
-    <section class="workspace-pane" id="workspacePane" hidden aria-label="공용 작업공간"></section>
-
-    <aside class="side-panel" id="panel" aria-label="직원 업무지시 윈도우 · 재배당 · 결과 확인"></aside>
-  </main>
-
-  <div class="sheet-backdrop" id="sheetBackdrop"></div>
-
-  <aside class="chat-panel" id="chatPanel" aria-label="공통 명령창 단톡방 — 호출·오더·진도 보고·비서실장 동석">
-    <div class="chat-bar">
-      <span class="cw-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span class="chat-title">💬 단톡방 <small>SIM Office 공통 명령창 · 호출·오더·진도 보고 · 7인</small></span>
-      <button class="cw-close" id="chatClose" type="button" aria-label="닫기">✕</button>
-    </div>
-    <div class="chat-recip" id="chatRecip" role="group" aria-label="수신자 선택"></div>
-    <label class="chat-pres-row" id="chatPresRow" title="다른 직원을 부를 때 피클 실장이 대화에 자동 동석합니다">
-      <input type="checkbox" id="chatPickle" checked>
-      <span>🤝 <b>피클 실장 동석</b> <em>사전 브리핑 · 리스크 체크 · 후속 조치</em></span>
-    </label>
-    <div class="chat-mode-row" id="chatModeRow" role="group" aria-label="전달 방식"></div>
-    <div class="chat-log" id="chatLog" aria-live="polite"></div>
-    <div class="chat-quick" id="chatQuick"></div>
-    <form class="chat-form" id="chatForm" autocomplete="off">
-      <div class="chat-input-row">
-        <input id="chatInput" type="text" placeholder="예: @클로드 업무 지시: … / @전체 보고 — 직접 등록한 실제 업무는 워크보드에 저장됩니다" aria-label="공통 명령 입력">
-      </div>
-      <div class="chat-btn-row">
-        <button class="chat-btn order" id="chatOrderBtn" type="button">📨 지시</button>
-        <button class="chat-btn report" id="chatReportBtn" type="button">📊 진도 보고</button>
-        <button class="chat-btn send" id="chatSendBtn" type="submit">보내기</button>
-      </div>
-    </form>
-  </aside>
-
-  <div class="drive-modal" id="driveModal" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
-    <div class="drive-card">
-      <div class="drive-head">
-        <span class="drive-logo" aria-hidden="true">📁</span>
-        <div class="drive-head-txt">
-          <h3 id="driveModalTitle">Google Drive 자료실 — AI-Office</h3>
-          <p>지사장님 Google Drive 공용 폴더 · 자료 참고 · 결과물 정리</p>
-        </div>
-        <button class="drive-close" id="driveClose" type="button" aria-label="닫기">✕</button>
-      </div>
-      <div class="drive-body" id="driveBody"></div>
-    </div>
-  </div>
-
-  <div class="drive-modal" id="realModal" role="dialog" aria-modal="true" aria-labelledby="realModalTitle">
-    <div class="drive-card real-card">
-      <div class="drive-head">
-        <span class="drive-logo" aria-hidden="true">🔌</span>
-        <div class="drive-head-txt">
-          <h3 id="realModalTitle">🔌 실데이터 연결 — Supabase</h3>
-          <p>office_presence(7인 실제 상태) · office_messages(실제 지시·보고) 불러오기</p>
-        </div>
-        <button class="drive-close" id="realClose" type="button" aria-label="닫기">✕</button>
-      </div>
-      <div class="drive-body" id="realBody">
-        <form id="realForm" class="real-form" autocomplete="off">
-          <label class="real-fld" for="realUrl"><span>Supabase URL</span>
-            <input id="realUrl" type="url" inputmode="url" placeholder="https://<project>.supabase.co" spellcheck="false" autocomplete="off">
-          </label>
-          <label class="real-fld" for="realKey"><span>anon public key</span>
-            <input id="realKey" type="password" placeholder="eyJhbGciOi… (anon public key)" spellcheck="false" autocomplete="new-password">
-          </label>
-          <p class="drive-note">입력한 URL과 anon public key는 <b>이 기기 localStorage</b>에만 저장하며 공개 저장소·서버로 보내지 않습니다. 연결하면 이 주소로 <code>office_presence</code>·<code>office_messages</code>만 읽습니다(fetch).</p>
-          <div class="real-status" id="realStatus"></div>
-          <div class="real-actions">
-            <button class="drive-open real-connect" type="submit" id="realConnect">🔗 연결 · 지금 불러오기</button>
-            <button class="btn-real is-off" type="button" id="realDisconnect">연결 해제</button>
+    <section class="chat-pane" id="chatPane" aria-label="실시간 단톡방">
+      <div class="chat-head">
+        <div class="member-strip" id="memberStrip" aria-label="7인 실제 상태"></div>
+        <div class="tabs-row">
+          <div class="tabs" role="tablist" aria-label="단톡방 보기 전환">
+            <button type="button" class="tab is-active" id="tabChat" data-view="chat" role="tab" aria-selected="true">💬 단톡방</button>
+            <button type="button" class="tab" id="tabDigest" data-view="digest" role="tab" aria-selected="false">📊 취합 <span class="cnt" id="digestCount">0</span></button>
+            <button type="button" class="tab" id="tabNotes" data-view="notes" role="tab" aria-selected="false">📝 규칙 노트 <span class="cnt" id="notesCount">0</span></button>
           </div>
-        </form>
+          <span class="head-hint is-off" id="deliveryHint">미연결 — 로컬 기록만</span>
+        </div>
       </div>
+
+      <div class="pane-body">
+        <div class="view view-chat" id="viewChat">
+          <div class="chat-log" id="chatLog" aria-live="polite"></div>
+        </div>
+        <div class="view view-digest" id="viewDigest" hidden>
+          <div class="digest-list" id="digestList"></div>
+        </div>
+        <div class="view view-notes" id="viewNotes" hidden>
+          <div class="notes-scroll"><div class="notes-list" id="notesList"></div></div>
+          <form class="note-form" id="noteForm" autocomplete="off">
+            <input id="noteInput" type="text" placeholder="규칙 노트 직접 추가 — 예: 앞으로 발표 대본은 3분으로 해줘" aria-label="규칙 노트 추가">
+            <button type="submit">추가</button>
+          </form>
+          <div class="note-hint" id="noteHint"></div>
+        </div>
+      </div>
+
+      <div class="composer" id="composer">
+        <div class="mention-row" id="mentionRow" aria-label="빠른 멘션"></div>
+        <form class="composer-form" id="composerForm" autocomplete="off">
+          <textarea id="chatInput" rows="1" placeholder="메시지 입력 — 그냥 말하면 피클 대장이 배정" aria-label="메시지 입력" enterkeyhint="send"></textarea>
+          <button class="send-btn" type="submit" id="sendBtn" aria-label="보내기">↑</button>
+        </form>
+        <div class="composer-foot" id="composerFoot">
+          <span class="target-preview" id="targetPreview">→ 그냥 말하면 피클 대장이 맡을 사람을 정해요</span>
+          <span class="foot-note">Enter 전송 · Shift+Enter 줄바꿈</span>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 🔌 실데이터 연결 -->
+<div class="modal" id="realModal" role="dialog" aria-modal="true" aria-labelledby="realModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span class="modal-ico">🔌</span>
+      <div><h3 id="realModalTitle">실데이터 연결 — Supabase</h3><p>office_presence(7인 실제 상태) · office_messages(실제 지시·응답) · Realtime 구독</p></div>
+      <button type="button" class="modal-close" id="realClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <form id="realForm" class="real-form" autocomplete="off">
+        <label for="realUrl"><span>Supabase URL</span>
+          <input id="realUrl" type="url" inputmode="url" placeholder="https://<project>.supabase.co" spellcheck="false" autocomplete="off">
+        </label>
+        <label for="realKey"><span>anon public key</span>
+          <input id="realKey" type="password" placeholder="eyJhbGciOi… (anon public key)" spellcheck="false" autocomplete="new-password">
+        </label>
+        <p class="modal-note">입력한 URL·anon key는 <b>이 기기 localStorage</b>에만 저장하며 공개 저장소로 보내지 않습니다. 연결하면 <code>office_presence</code>·<code>office_messages</code>를 읽고 <code>office_send_message</code>로 지시를 보내며, <b>Realtime(postgres_changes)</b> 구독이 실패하면 15초 폴링으로 자동 전환합니다.</p>
+        <div class="real-status" id="realStatus"></div>
+        <div class="real-actions">
+          <button type="submit" class="btn-primary" id="realConnect">🔗 연결 · 지금 불러오기</button>
+          <button type="button" class="btn-ghost" id="realDisconnect">연결 해제</button>
+        </div>
+      </form>
     </div>
   </div>
+</div>
 
-  <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
-  <script src="app.js"></script>
+<!-- 📁 Drive 자료실 -->
+<div class="modal" id="driveModal" role="dialog" aria-modal="true" aria-labelledby="driveModalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <span class="modal-ico">📁</span>
+      <div><h3 id="driveModalTitle">Google Drive 자료실 — AI-Office</h3><p>7인 AI가 자료를 찾고 결과물을 정리하는 공용 폴더</p></div>
+      <button type="button" class="modal-close" id="driveClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body" id="driveBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toastWrap" role="status" aria-live="polite"></div>
+<script src="app.js" defer></script>
 </body>
 </html>

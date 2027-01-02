@@ -10,12 +10,14 @@ android/local.properties
 .measure/
 tests/*
 !tests/verify_sim_office.py
+!tests/verify_v4.py
 __pycache__/
 *.pyc
 
 # old prototype capture images (v1/v2/v3) — keep only SIM Office 7인 previews
 preview_*.png
 !preview_sim_office_*.png
+!preview_v4_*.png
 
 # other concurrent handoff work (not part of this app repo)
 messenger/
